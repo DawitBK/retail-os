@@ -29,9 +29,47 @@ import {
 export const DEMO_NOTE = 'Demo data';
 const MARKER_ACTION = 'demo.step';
 
+/**
+ * The shop trades from 08:00, and the replay squeezes a day that is still going into the hours that have really passed,
+ * so that nothing is ever dated in the future. Before this many minutes into the day there are too few of those hours
+ * (at 08:05 the whole day would be squeezed into five minutes, and at 03:00 it would land in the future), so the demo
+ * stops at yesterday and takes today in once the shop has been open for four hours.
+ */
+const TODAY_COUNTS_FROM_MINUTE = 12 * 60;
+
+/** A top-up was asked for in a database that never had the demo seed: there is nothing to carry forward. */
+export class DemoNotSeededError extends Error {
+  constructor() {
+    super('A top-up carries a finished demo forward. This database has none: run the seed first.');
+    this.name = 'DemoNotSeededError';
+  }
+}
+
+/** The last day the demo may replay at this moment: today once it is well under way, otherwise yesterday. */
+export function lastTradingDay(at: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: getBusinessTimezone(),
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(at);
+  const minutes =
+    Number(parts.find((p) => p.type === 'hour')!.value) * 60 +
+    Number(parts.find((p) => p.type === 'minute')!.value);
+  const today = businessDate(at);
+  return minutes >= TODAY_COUNTS_FROM_MINUTE ? today : addDays(today, -1);
+}
+
 export interface SeedOptions {
-  /** How many days of trading to replay, ending today. */
+  /** How many days of trading to replay, ending today (see lastTradingDay). Ignored by a top-up, which goes on from the first day it finds. */
   days: number;
+  /**
+   * Carry a finished demo forward to today. Everything it replays comes after the last day already traded, so the
+   * history is never rewritten, and a database that is already current is left alone.
+   */
+  topUp?: boolean;
+  /** The last day to replay (YYYY-MM-DD), instead of today. For tests, which cannot wait for days to pass. */
+  endDate?: string;
   log: (line: string) => void;
   /** Password for staff accounts the demo has to create (never used for existing staff). */
   staffPassword?: string;
@@ -39,7 +77,9 @@ export interface SeedOptions {
 }
 
 export interface SeedReport {
+  /** True when there was nothing to do: a finished seed, or (for a top-up) a database that is already current. */
   alreadySeeded: boolean;
+  /** Days of trading the demo now spans (a top-up reports the whole span, not just what it added). */
   days: number;
   counts: Record<string, number>;
   checks: { name: string; ok: boolean; detail: string }[];
@@ -139,6 +179,7 @@ export async function seedDemo(
       ])
     ).map((r) => r.tag),
   );
+  if (options.topUp && !done.has('seeded')) throw new DemoNotSeededError();
   const staff = await ensureStaff();
   const ownerRow = await one<{ id: string }>(`select id from users where id = $1`, [
     staff.owner.userId,
@@ -163,7 +204,7 @@ export async function seedDemo(
     return result;
   };
 
-  if (done.has('seeded')) {
+  if (done.has('seeded') && !options.topUp) {
     return { alreadySeeded: true, days: options.days, counts: {}, checks: [] };
   }
 
@@ -223,8 +264,39 @@ export async function seedDemo(
   // ---------------------------------------------------------------- catalogue and parties
 
   const tz = getBusinessTimezone();
-  const today = businessDate();
-  const firstDay = addDays(today, -(options.days - 1));
+  const today = options.endDate ?? lastTradingDay();
+  const daysBetween = (from: string, to: string) =>
+    Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+  let firstDay = addDays(today, -(options.days - 1));
+  // A top-up keeps the first day the demo began on (so every day keeps its place in the pattern: the weekly rhythm of
+  // orders, the dormant products, the voids) and replays only the days after the last one that traded.
+  let startIndex = 0;
+  if (options.topUp) {
+    const opening = await one<{ day: string | null }>(
+      `select min(entry_date)::text as day from journal_entries where reference_type = 'OPENING_BALANCE' and status = 'POSTED'`,
+    );
+    if (!opening?.day)
+      throw new Error(
+        'A top-up needs the demo history to start from: the books were never opened.',
+      );
+    firstDay = opening.day;
+    const traded = await one<{ day: string | null }>(
+      `select max((sale_date at time zone $1)::date)::text as day from sales where notes = $2`,
+      [tz, DEMO_NOTE],
+    );
+    const lastDay = traded?.day ?? firstDay;
+    if (lastDay >= today) {
+      return {
+        alreadySeeded: true,
+        days: daysBetween(firstDay, today) + 1,
+        counts: {},
+        checks: [],
+      };
+    }
+    startIndex = daysBetween(firstDay, lastDay) + 1;
+    log(`Carrying the demo forward from ${addDays(lastDay, 1)} to ${today}`);
+  }
+  const daysTotal = options.topUp ? daysBetween(firstDay, today) + 1 : options.days;
   let tick = 0;
   let base = 0;
   /** Minutes since midnight, now, in the shop's time zone. */
@@ -268,8 +340,8 @@ export async function seedDemo(
       tick = 0;
     };
 
-    // The shop's own records are made on the first morning, before any trading.
-    at(firstDay, '07:00');
+    // The shop's own records are made on the first morning, before any trading (a top-up finds them all already there).
+    at(addDays(firstDay, startIndex), '07:00');
     log('Catalogue, suppliers and customers');
     const categoryId = new Map<ShopType, string>();
     for (const [type, name] of [
@@ -514,14 +586,17 @@ export async function seedDemo(
       return created;
     };
 
-    const allDays = Array.from({ length: options.days }, (_, i) => addDays(firstDay, i));
+    const allDays = Array.from({ length: daysTotal }, (_, i) => addDays(firstDay, i));
     const clientsByName = new Map(CUSTOMERS.map((c) => [customerId.get(c.name)!, c]));
     const namedCustomers = CUSTOMERS.map((c) => ({ ...c, id: customerId.get(c.name)! }));
     const bulkBuyers = namedCustomers.filter((c) => c.creditBirr > 0);
     const retailBuyers = namedCustomers.filter((c) => c.creditBirr === 0);
-    const daysTotal = allDays.length;
+    // What only the final days of a first seed do to shape the picture it leaves (everything ordered once, damage reports
+    // waiting, a count in progress). A top-up is run again and again, so every one of its days would count as "the last":
+    // it keeps the ordinary rhythm instead and leaves those one-offs to the seed.
+    const finalShape = !options.topUp;
 
-    for (let di = 0; di < daysTotal; di += 1) {
+    for (let di = startIndex; di < daysTotal; di += 1) {
       const day = allDays[di]!;
       const r = stream(`day:${day}`);
       const weekday = new Date(`${day}T00:00:00Z`).getUTCDay(); // 0 = Sunday
@@ -646,7 +721,10 @@ export async function seedDemo(
       const week = Math.floor(di / 7);
       const dueSuppliers = new Set(
         SUPPLIERS.filter(
-          (_, k) => di === 0 || daysLeft === 0 || (weekday === (k % 5) + 1 && (week + k) % 3 === 0),
+          (_, k) =>
+            di === 0 ||
+            (finalShape && daysLeft === 0) ||
+            (weekday === (k % 5) + 1 && (week + k) % 3 === 0),
         ).map((s) => s.name),
       );
       if (dueSuppliers.size > 0) {
@@ -796,7 +874,7 @@ export async function seedDemo(
           }
         });
       }
-      if (di > 8 && di % 6 === 2 && daysLeft > 0) {
+      if (di > 8 && di % 6 === 2 && (!finalShape || daysLeft > 0)) {
         await once(`sale-return:${day}`, async () => {
           const candidates = await q<{
             sale_id: string;
@@ -860,7 +938,7 @@ export async function seedDemo(
         });
       }
       // Damage: reported on some days and decided the day after (the last days are left waiting)
-      if (daysLeft >= 3) {
+      if (!finalShape || daysLeft >= 3) {
         const waiting = await q<{ id: string }>(
           `select id from damage_records where status = 'PENDING' and cause like $1 and created_at < $2::timestamptz order by number`,
           ['Demo:%', new Date(base - 20 * 3600 * 1000).toISOString()],
@@ -879,7 +957,7 @@ export async function seedDemo(
           });
         }
       }
-      if (di % 11 === 5 || daysLeft === 2 || daysLeft === 0) {
+      if (di % 11 === 5 || (finalShape && (daysLeft === 2 || daysLeft === 0))) {
         await once(`damage-report:${day}`, async () => {
           const candidates = catalogue.filter(
             (p) => (stock.get(p.id) ?? 0) >= 4 && p.priceMinor < birr(3000),
@@ -900,7 +978,7 @@ export async function seedDemo(
         });
       }
       // A completed stock count two months ago, and one in progress now
-      if (daysLeft === 62) {
+      if (finalShape && daysLeft === 62) {
         await once('audit-complete', async () => {
           const subset = catalogue
             .filter((p) => p.sub === 'Chargers - Type-C' || p.sub === 'Batteries')
@@ -925,7 +1003,7 @@ export async function seedDemo(
           counts['stockAudits']!++;
         });
       }
-      if (daysLeft === 1) {
+      if (finalShape && daysLeft === 1) {
         await once('audit-in-progress', async () => {
           const subset = catalogue
             .filter((p) => p.sub === 'Notebooks' || p.sub === 'Pens and pencils')
@@ -1079,8 +1157,8 @@ export async function seedDemo(
       `cash ${cash.cash}, bank ${cash.bank}`,
     );
 
-    if (checks.every((c) => c.ok)) await mark('seeded');
-    return { alreadySeeded: false, days: options.days, counts, checks };
+    if (!done.has('seeded') && checks.every((c) => c.ok)) await mark('seeded');
+    return { alreadySeeded: false, days: daysTotal, counts, checks };
   } finally {
     restoreClock();
   }

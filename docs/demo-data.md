@@ -40,7 +40,10 @@ docker run --rm --env-file <env-file> -e DEMO_STAFF_PASSWORD=... retail-os-api \
   node dist/seed-demo.js --allow-production
 ```
 
-Options: `--days=N` (30 to 400, default 180). It takes one to three minutes.
+Options: `--days=N` (30 to 400, default 180). It takes one to three minutes. Which day counts as "today" is
+decided by `lastTradingDay()`: today once the shop has been open for four hours (from 12:00 in its time zone),
+otherwise yesterday, because a day that is still going is squeezed into the hours that really passed and the
+records must never be dated in the future.
 
 ## Safe to run again
 
@@ -59,6 +62,39 @@ Options: `--days=N` (30 to 400, default 180). It takes one to three minutes.
 The test `apps/api/test/seed.int.test.ts` runs it in a database of its own and compares the result with
 independent SQL: revenue against the sales and returns, every product's stock and value against the
 sum of its movements, receivables and payables against the ledger, the order and dates of the history.
+
+## Keeping a demo current: `--top-up`
+
+A demo left alone goes stale. Everything is dated relative to the day it was seeded, so a month later every
+"last 30 days" panel is empty, the dashboard says "0 sales" and the trend chart is a flat line. A hosted
+demo needs to be carried forward:
+
+```sh
+node dist/seed-demo.js --top-up --allow-production
+```
+
+It continues from the day after the last one that traded, to the last trading day (above), with the same
+replay and the same checks. Three things make it safe to run on a schedule:
+
+- **It only adds days.** It never replays a day that is already there. (Replaying one would decide differently,
+  because the stock is different now, and create orders and sales dated in the past: a trial that replayed from the
+  first day added 16 sales and a purchase to history that was already there, and the test below caught it.) The first day the demo began on is kept, so each new day keeps its place in the
+  pattern: the weekly order rhythm, dormant products, the occasional void.
+- **It does nothing when the database is current**, and it never writes a second "seeded" mark or a second
+  opening of the books.
+- **A daily run does not turn every day into "the last day".** A first seed shapes its final days on purpose (every
+  supplier ordered once, damage reports left waiting, a count in progress). A top-up keeps the ordinary rhythm
+  instead, so running it every day does not produce a damage report a day.
+
+If the database was never seeded it stops with exit code 3 ("there is no demo here to carry forward") so a
+scheduled caller can treat it as nothing to do. It takes no `--days`. An interrupted top-up leaves its last day
+partly done and the next run continues from the day after it.
+
+The test `apps/api/test/seed-topup.int.test.ts` seeds a database as if it had been seeded fifteen days ago,
+runs five daily top-ups and then one that catches up, and checks that the earlier history is byte-for-byte
+unchanged (counts and a checksum of every sale), that every consistency check still passes, that the books were
+opened once, and that five daily runs add five days and not five "last days". `src/seed/demo.test.ts` covers
+`lastTradingDay` across the day, the month and the year.
 
 ## One more thing the seed needed: the clock
 
