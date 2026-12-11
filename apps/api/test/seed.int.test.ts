@@ -5,9 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { AccountingService } from '../src/accounting/accounting.service.js';
 import { hashPassword } from '../src/auth/auth.service.js';
-import { addDays, businessDate, configureTimezone } from '../src/common/time.js';
+import { addDays, configureTimezone } from '../src/common/time.js';
 import { runMigrations } from '../src/db/migrate.js';
-import { seedDemo, type SeedReport } from '../src/seed/demo.js';
+import { lastTradingDay, seedDemo, type SeedReport } from '../src/seed/demo.js';
 
 /**
  * The demo seed replays months of trading through the real services. It runs in a database of its
@@ -112,7 +112,7 @@ describe('the demo seed', () => {
   });
 
   it('dates the history across the whole period, in order, never in the future', async () => {
-    const today = businessDate();
+    const today = lastTradingDay();
     const range = await scalar(
       `select min((sale_date at time zone 'Africa/Addis_Ababa')::date)::text as first, max((sale_date at time zone 'Africa/Addis_Ababa')::date)::text as last from sales`,
     );
@@ -132,8 +132,8 @@ describe('the demo seed', () => {
 
   it('agrees with independent calculations: revenue, stock and the ledger', async () => {
     const accounting = app.get(AccountingService);
-    const from = addDays(businessDate(), -DAYS);
-    const to = businessDate();
+    const from = addDays(lastTradingDay(), -DAYS);
+    const to = lastTradingDay();
     const pnl = await accounting.profitLoss({ from, to });
     const completed = await scalar(
       `select coalesce(sum(total_minor), 0)::bigint as n from sales where status = 'COMPLETED'`,
