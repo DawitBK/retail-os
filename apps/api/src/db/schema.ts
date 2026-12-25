@@ -117,7 +117,14 @@ export const users = pgTable(
   ],
 );
 
-/** One row per issued refresh token; only the SHA-256 of the token is stored. */
+/** How a session was opened. */
+export const SIGN_IN_METHODS = ['password', 'single sign-on'] as const;
+export type SignInMethod = (typeof SIGN_IN_METHODS)[number];
+
+/**
+ * One row per issued refresh token; only the SHA-256 of the token is stored. The tokens of one session share a
+ * family, and the one that is not revoked is the session as it is now.
+ */
 export const refreshTokens = pgTable(
   'refresh_tokens',
   {
@@ -129,6 +136,9 @@ export const refreshTokens = pgTable(
     tokenHash: text('token_hash').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    method: text('method', { enum: SIGN_IN_METHODS }).notNull().default('password'),
+    address: text('address'),
+    device: text('device'),
     createdAt: createdAt(),
   },
   (t) => [

@@ -91,6 +91,45 @@ export class AuthController {
     await this.auth.changePassword(user, body);
   }
 
+  @Get('me/sessions')
+  mySessions(@CurrentUser() user: Principal) {
+    return this.auth.listSessions(user, user.userId);
+  }
+
+  @Post('me/sessions/end-others')
+  @HttpCode(200)
+  endOtherSessions(@CurrentUser() user: Principal) {
+    return this.auth.endOtherSessions(user);
+  }
+
+  @Post('me/sessions/:id/end')
+  @HttpCode(204)
+  async endSession(
+    @CurrentUser() user: Principal,
+    @Param(new ZodValidationPipe(idParamsSchema)) params: { id: string },
+  ) {
+    await this.auth.endSession(user, params.id);
+  }
+
+  @Roles('owner')
+  @Get('staff/:id/sessions')
+  staffSessions(
+    @CurrentUser() viewer: Principal,
+    @Param(new ZodValidationPipe(idParamsSchema)) params: { id: string },
+  ) {
+    return this.auth.listSessions(viewer, params.id);
+  }
+
+  @Roles('owner')
+  @Post('staff/:id/sessions/end')
+  @HttpCode(200)
+  endStaffSessions(
+    @CurrentUser() actor: Principal,
+    @Param(new ZodValidationPipe(idParamsSchema)) params: { id: string },
+  ) {
+    return this.auth.endAllSessions(actor, params.id);
+  }
+
   @Roles('owner')
   @Post('staff')
   createStaff(

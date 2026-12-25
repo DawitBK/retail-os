@@ -4,6 +4,7 @@ import {
   conflict,
   FailureLimiter,
   getClientAddress,
+  getClientDevice,
   getRequestId,
   LockedOutError,
   notFound,
@@ -13,7 +14,7 @@ import {
   unprocessable,
 } from '@retail/kit';
 import argon2 from 'argon2';
-import { and, asc, count, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { recordAudit } from '../common/audit.js';
 import {
   AUTH_CONFIG,
@@ -24,7 +25,13 @@ import {
 } from '../common/auth.js';
 import { escapeLike, forbidden, pgCode, unauthorized, versionConflict } from '../common/errors.js';
 import { DB, type Database, type Tx } from '../db/db.module.js';
-import { outboxEvents, refreshTokens, users, type UserRow } from '../db/schema.js';
+import {
+  outboxEvents,
+  refreshTokens,
+  users,
+  type SignInMethod,
+  type UserRow,
+} from '../db/schema.js';
 import { namesFrom, roleFromIdp, type SsoAccess } from './sso-access.js';
 import type {
   ChangePassword,
@@ -32,6 +39,7 @@ import type {
   ListStaffQuery,
   Login,
   MeDto,
+  SessionDto,
   TokenPair,
   UpdateStaff,
   UserDto,
@@ -139,7 +147,7 @@ export class AuthService {
       );
     }
     await this.recordSignIn('auth.signed-in', user.id, user.id, { with: 'password' });
-    return this.issue(user, randomUUID());
+    return this.issue(user, randomUUID(), 'password');
   }
 
   /**
@@ -232,7 +240,7 @@ export class AuthService {
       });
     }
     await this.recordSignIn('auth.signed-in', user.id, user.id, { with: 'single sign-on' });
-    return this.issue(user, randomUUID());
+    return this.issue(user, randomUUID(), 'single sign-on');
   }
 
   /**
@@ -287,7 +295,7 @@ export class AuthService {
         .update(refreshTokens)
         .set({ revokedAt: now() })
         .where(eq(refreshTokens.id, token.id));
-      return this.issue(user, token.familyId, tx);
+      return this.issue(user, token.familyId, token.method, tx);
     });
     if (outcome === 'reuse') throw unauthorized('Refresh token was already used; sign in again');
     return outcome;
@@ -526,6 +534,94 @@ export class AuthService {
     });
   }
 
+  /** The sessions a person has open now, the one used last first. */
+  async listSessions(
+    viewer: Principal,
+    userId: string,
+  ): Promise<{ name: string; sessions: SessionDto[] }> {
+    const person = await this.visible(viewer, userId);
+    const rows = await this.db
+      .select({
+        id: refreshTokens.familyId,
+        startedAt: sql<string>`(select min(f.created_at) from refresh_tokens f where f.family_id = ${refreshTokens.familyId})`,
+        lastUsedAt: refreshTokens.createdAt,
+        method: refreshTokens.method,
+        address: refreshTokens.address,
+        device: refreshTokens.device,
+      })
+      .from(refreshTokens)
+      .where(
+        and(
+          eq(refreshTokens.userId, userId),
+          isNull(refreshTokens.revokedAt),
+          gt(refreshTokens.expiresAt, now()),
+        ),
+      )
+      .orderBy(desc(refreshTokens.createdAt), desc(refreshTokens.id));
+    return {
+      name: `${person.firstName} ${person.lastName}`,
+      sessions: rows.map((r) => ({
+        ...r,
+        startedAt: new Date(r.startedAt).toISOString(),
+        lastUsedAt: r.lastUsedAt.toISOString(),
+        current: r.id === viewer.sessionId,
+      })),
+    };
+  }
+
+  /** End one of your own sessions. Somebody else's answers like one that does not exist. */
+  async endSession(actor: Principal, sessionId: string): Promise<void> {
+    const ended = await this.endSessions(
+      actor,
+      actor.userId,
+      eq(refreshTokens.familyId, sessionId),
+    );
+    if (ended === 0) throw notFound(`Session ${sessionId} does not exist`);
+  }
+
+  async endOtherSessions(actor: Principal): Promise<{ ended: number }> {
+    const others = actor.sessionId ? ne(refreshTokens.familyId, actor.sessionId) : undefined;
+    return { ended: await this.endSessions(actor, actor.userId, others) };
+  }
+
+  /** The owner signs somebody out everywhere, for example after a phone was lost. */
+  async endAllSessions(actor: Principal, userId: string): Promise<{ ended: number }> {
+    await this.visible(actor, userId);
+    return { ended: await this.endSessions(actor, userId) };
+  }
+
+  private async endSessions(actor: Principal, userId: string, which?: SQL): Promise<number> {
+    return this.db.transaction(async (tx) => {
+      const ended = await tx
+        .update(refreshTokens)
+        .set({ revokedAt: now() })
+        .where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt), which))
+        .returning({ id: refreshTokens.familyId });
+      if (ended.length > 0) {
+        await recordAudit(tx, {
+          actor: actor.userId,
+          action: 'auth.sessions-ended',
+          entityType: 'user',
+          entityId: userId,
+          after: { sessions: ended.map((e) => e.id) },
+        });
+      }
+      return ended.length;
+    });
+  }
+
+  /** The platform administrator answers like an id that was never there to everyone but themselves. */
+  private async visible(viewer: Principal, userId: string): Promise<UserRow> {
+    const [row] = await this.db
+      .select()
+      .from(users)
+      .where(and(eq(users.id, userId), isNull(users.deletedAt)));
+    if (!row || (row.platformAdmin && userId !== viewer.userId)) {
+      throw notFound(`Staff member ${userId} does not exist`);
+    }
+    return row;
+  }
+
   private async revokeAll(tx: Tx, userId: string): Promise<void> {
     await tx
       .update(refreshTokens)
@@ -536,6 +632,7 @@ export class AuthService {
   private async issue(
     user: UserRow,
     familyId: string,
+    method: SignInMethod,
     executor: Pick<Database, 'insert'> = this.db,
   ): Promise<TokenPair> {
     const refreshToken = newRefreshToken();
@@ -543,6 +640,9 @@ export class AuthService {
       userId: user.id,
       familyId,
       tokenHash: sha256(refreshToken),
+      method,
+      address: getClientAddress() ?? null,
+      device: getClientDevice() ?? null,
       expiresAt: new Date(Date.now() + this.config.refreshTtlSeconds * 1000),
     });
     const accessToken = await this.tokens.signAccessToken({

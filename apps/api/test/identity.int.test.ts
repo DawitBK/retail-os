@@ -422,6 +422,77 @@ describe('a session that has ended', () => {
   });
 });
 
+describe('the list of sessions', () => {
+  const list = async (who: Session, path = '/api/v1/me/sessions') => {
+    const r = await ctx.http().get(path).set(who.auth);
+    expect(r.status).toBe(200);
+    return r.body.sessions as {
+      id: string;
+      current: boolean;
+      device: string | null;
+      address: string | null;
+      startedAt: string;
+      lastUsedAt: string;
+    }[];
+  };
+  const alive = async (who: Session) =>
+    (await ctx.http().get('/api/v1/me').set(who.auth)).status === 200;
+
+  it('shows each one once, also after it was renewed, with where it is', async () => {
+    const here = await makeStaff(ctx, 'cashier');
+    await ctx
+      .http()
+      .post('/api/v1/auth/login')
+      .set('user-agent', 'Till-Browser/1.0')
+      .send({ email: here.email, password: PASSWORD });
+    await ctx.http().post('/api/v1/auth/refresh').send({ refreshToken: here.refreshToken });
+    const sessions = await list(here);
+    expect(sessions).toHaveLength(2);
+    expect(sessions.filter((s) => s.current)).toHaveLength(1);
+    const mine = sessions.find((s) => s.current)!;
+    expect(Date.parse(mine.startedAt)).toBeLessThan(Date.parse(mine.lastUsedAt));
+    expect(sessions.find((s) => !s.current)).toMatchObject({ device: 'Till-Browser/1.0' });
+    expect(mine.address).toMatch(/127\.0\.0\.1/);
+  });
+
+  it('lets a person end one, or all the others, but nobody else’s', async () => {
+    const a = await makeStaff(ctx, 'cashier');
+    const [b, c, d] = [
+      await signIn(ctx, a.email),
+      await signIn(ctx, a.email),
+      await signIn(ctx, a.email),
+    ];
+    const stranger = await makeStaff(ctx, 'owner');
+    const idOfB = (await list(b)).find((s) => s.current)!.id;
+    const end = (who: Session) => ctx.http().post(`/api/v1/me/sessions/${idOfB}/end`).set(who.auth);
+    expect((await end(stranger)).status).toBe(404);
+    expect(await alive(b)).toBe(true);
+    expect((await end(a)).status).toBe(204);
+    expect(await alive(b)).toBe(false);
+    expect((await end(a)).status).toBe(404);
+
+    const rest = await ctx.http().post('/api/v1/me/sessions/end-others').set(a.auth);
+    expect(rest.body).toEqual({ ended: 2 });
+    expect([await alive(a), await alive(c), await alive(d)]).toEqual([true, false, false]);
+  });
+
+  it('lets the owner see and end a staff member’s, and only the owner', async () => {
+    const admin = await makeStaff(ctx, 'owner');
+    const who = await makeStaff(ctx, 'cashier');
+    const path = `/api/v1/staff/${who.id}/sessions`;
+    expect(await list(admin, path)).toHaveLength(1);
+    expect((await ctx.http().get(path).set(who.auth)).status).toBe(403);
+    expect((await ctx.http().post(`${path}/end`).set(who.auth)).status).toBe(403);
+    expect((await ctx.http().post(`${path}/end`).set(admin.auth)).body).toEqual({ ended: 1 });
+    expect(await alive(who)).toBe(false);
+    expect(await list(admin, path)).toEqual([]);
+
+    await ctx.pool.query('update users set platform_admin = true where id = $1', [who.id]);
+    expect((await ctx.http().get(path).set(admin.auth)).status).toBe(404);
+    expect((await ctx.http().post(`${path}/end`).set(admin.auth)).status).toBe(404);
+  });
+});
+
 describe('platform', () => {
   it('tells browsers and proxies to keep no copy of what the API answers', async () => {
     const who = await makeStaff(ctx, 'cashier');

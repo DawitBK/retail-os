@@ -19,6 +19,8 @@ import { forbidden, unauthorized } from './errors.js';
 export interface Principal {
   userId: string;
   role: Role;
+  /** The session of the request; a command that acts for someone has none. */
+  sessionId?: string;
 }
 
 /** What an access token says: who, and in which session. What they may do is looked up, not carried. */
@@ -175,6 +177,6 @@ export class AuthGuard implements CanActivate {
         and(eq(users.id, userId), eq(users.active, true), isNull(users.deletedAt), exists(session)),
       );
     if (!person) throw unauthorized();
-    return { principal: { userId, role: person.role }, mustDo: mustDoFirst(person) };
+    return { principal: { userId, role: person.role, sessionId }, mustDo: mustDoFirst(person) };
   }
 }

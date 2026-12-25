@@ -71,6 +71,13 @@
       "when": 1798177142124,
       "tag": "0009_sign_in_records",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798177258831,
+      "tag": "0010_session_details",
+      "breakpoints": true
     }
   ]
 }

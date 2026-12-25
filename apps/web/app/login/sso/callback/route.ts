@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
-import { forwardedFor } from '@/lib/client-ip';
+import { callerHeaders } from '@/lib/client-ip';
 import { safeNext } from '@/lib/safe-path';
 import {
   API_URL,
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
   try {
     res = await fetch(`${API_URL}/api/v1/auth/oidc/exchange`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...forwardedFor(request.headers) },
+      headers: { 'content-type': 'application/json', ...callerHeaders(request.headers) },
       body: JSON.stringify({
         code,
         codeVerifier: flow.verifier,

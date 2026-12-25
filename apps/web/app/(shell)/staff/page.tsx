@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { EntityButton } from '@/components/entity-form';
 import type { FieldDef } from '@/components/entity-form';
@@ -99,7 +100,12 @@ export default async function StaffPage({
               </td>
               <td className="td">{formatDate(u.createdAt)}</td>
               <td className="td text-right">
-                <EntityForm2 user={u} />
+                <span className="inline-flex gap-2">
+                  <Link className="btn" href={`/staff/${u.id}`}>
+                    Sessions
+                  </Link>
+                  <EntityForm2 user={u} />
+                </span>
               </td>
             </tr>
           ))}

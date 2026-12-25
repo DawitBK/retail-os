@@ -8,6 +8,7 @@ export const REQUEST_ID_HEADER = 'x-request-id';
 interface RequestContext {
   requestId: string;
   address?: string;
+  device?: string;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();
@@ -21,6 +22,11 @@ export function getClientAddress(): string | undefined {
   return storage.getStore()?.address;
 }
 
+/** What the caller says it is (User-Agent), cut to a sane length. Only good for showing it to people. */
+export function getClientDevice(): string | undefined {
+  return storage.getStore()?.device;
+}
+
 // Accept a caller-supplied id only if it is short and made of safe characters.
 const SAFE_ID = /^[\w.-]{1,128}$/;
 
@@ -31,6 +37,7 @@ export function requestContextMiddleware(logger?: Logger) {
     const requestId = inbound && SAFE_ID.test(inbound) ? inbound : randomUUID();
     res.setHeader(REQUEST_ID_HEADER, requestId);
     const address = req.ip;
+    const device = req.header('user-agent')?.slice(0, 300);
     const started = process.hrtime.bigint();
     res.on('finish', () => {
       logger?.info(
@@ -45,6 +52,6 @@ export function requestContextMiddleware(logger?: Logger) {
         'request completed',
       );
     });
-    storage.run({ requestId, address }, next);
+    storage.run({ requestId, address, device }, next);
   };
 }

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { forwardedFor } from './lib/client-ip';
+import { callerHeaders } from './lib/client-ip';
 import { contentSecurityPolicy } from './lib/csp';
 import { refreshTokens } from './lib/refresh';
 import {
@@ -59,7 +59,7 @@ async function session(request: NextRequest, headers: Headers): Promise<NextResp
     return proceed();
   }
 
-  const tokens = await refreshTokens(refresh, forwardedFor(request.headers));
+  const tokens = await refreshTokens(refresh, callerHeaders(request.headers));
   if (!tokens) return toLogin();
 
   // Make the new token visible to this very request, and store it for the next ones.

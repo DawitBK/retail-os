@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { forwardedFor } from '@/lib/client-ip';
+import { callerHeaders } from '@/lib/client-ip';
 import { apiPath } from '@/lib/safe-path';
 import { ACCESS_COOKIE, API_URL } from '@/lib/session';
 import { fetchWithRetry } from '@/lib/resilient-fetch';
@@ -16,7 +16,7 @@ async function forward(request: NextRequest, ctx: { params: Promise<{ path: stri
 
   const headers: Record<string, string> = {
     authorization: `Bearer ${token}`,
-    ...forwardedFor(request.headers),
+    ...callerHeaders(request.headers),
   };
   const contentType = request.headers.get('content-type');
   if (contentType) headers['content-type'] = contentType;

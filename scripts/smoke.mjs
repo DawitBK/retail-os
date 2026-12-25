@@ -383,6 +383,14 @@ async function main() {
     cHome.status === 307 && cHome.location?.endsWith('/till'),
     `${cHome.status} ${cHome.location}`,
   );
+  const cAccount = await c.get('/account');
+  check(
+    'the account page lists where the cashier is signed in',
+    cAccount.status === 200 &&
+      cAccount.text.includes('Where you are signed in') &&
+      cAccount.text.includes('This one'),
+    `${cAccount.status}`,
+  );
   const cStaff = await c.get('/staff');
   check('a cashier cannot open staff', cStaff.status === 307, `${cStaff.status}`);
   const cProduct = await c.bff('POST', '/products', {

@@ -176,6 +176,16 @@ export interface Me extends User {
   mustDo: 'change-password' | null;
 }
 
+export interface Session {
+  id: string;
+  startedAt: string;
+  lastUsedAt: string;
+  method: 'password' | 'single sign-on';
+  address: string | null;
+  device: string | null;
+  current: boolean;
+}
+
 export interface Notification {
   id: string;
   kind: 'LOW_STOCK' | 'OUT_OF_STOCK' | 'YEAR_CLOSED' | 'ACCOUNT_LOCKED';

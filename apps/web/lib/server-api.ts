@@ -1,6 +1,6 @@
 import 'server-only';
 import { cookies, headers } from 'next/headers';
-import { forwardedFor } from './client-ip';
+import { callerHeaders } from './client-ip';
 import { redirect } from 'next/navigation';
 import { fetchWithRetry } from './resilient-fetch';
 import { ACCESS_COOKIE, API_URL } from './session';
@@ -36,7 +36,7 @@ export async function api<T>(
     method: init.method ?? 'GET',
     headers: {
       authorization: `Bearer ${token}`,
-      ...forwardedFor(await headers()),
+      ...callerHeaders(await headers()),
       ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),

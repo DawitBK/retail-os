@@ -1,6 +1,6 @@
 import { pageSchema, paginationQuerySchema } from '@retail/kit';
 import { z } from 'zod';
-import { ROLES } from '../db/schema.js';
+import { ROLES, SIGN_IN_METHODS } from '../db/schema.js';
 
 export const idParamsSchema = z.object({ id: z.uuid() });
 
@@ -90,6 +90,19 @@ export const changePasswordSchema = z
   .object({ currentPassword: z.string().min(1).max(128), newPassword: password })
   .strict();
 export type ChangePassword = z.output<typeof changePasswordSchema>;
+
+export const sessionSchema = z.object({
+  id: z.uuid(),
+  startedAt: z.iso.datetime(),
+  lastUsedAt: z.iso.datetime().describe('Renewed about every quarter of an hour while in use'),
+  method: z.enum(SIGN_IN_METHODS),
+  address: z.string().nullable(),
+  device: z.string().nullable().describe('What the browser says it is'),
+  current: z.boolean().describe('The session this request was made in'),
+});
+export type SessionDto = z.output<typeof sessionSchema>;
+export const sessionListSchema = z.object({ name: z.string(), sessions: z.array(sessionSchema) });
+export const sessionsEndedSchema = z.object({ ended: z.number().int().min(0) });
 
 export const listStaffQuerySchema = paginationQuerySchema.extend({
   q: z
