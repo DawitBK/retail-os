@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { safeNext } from '@/lib/safe-path';
-import { SSO_COOKIE, appOrigin, ssoConfig } from '@/lib/sso';
+import { SSO_COOKIE, cookieOptions } from '@/lib/session';
+import { appOrigin, ssoConfig } from '@/lib/sso';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,13 +47,7 @@ export async function GET(request: NextRequest) {
       verifier,
       next: safeNext(next),
     }),
-    {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      path: '/login/sso',
-      maxAge: 600,
-    },
+    cookieOptions(600),
   );
   return response;
 }

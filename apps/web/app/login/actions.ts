@@ -9,6 +9,7 @@ import {
   ACCESS_COOKIE,
   REFRESH_COOKIE,
   accessCookie,
+  clearedCookie,
   refreshCookie,
   type TokenPair,
 } from '@/lib/session';
@@ -56,7 +57,7 @@ export async function logout(): Promise<void> {
       cache: 'no-store',
     }).catch(() => undefined);
   }
-  jar.delete(ACCESS_COOKIE);
-  jar.delete(REFRESH_COOKIE);
+  jar.set(clearedCookie(ACCESS_COOKIE));
+  jar.set(clearedCookie(REFRESH_COOKIE));
   redirect('/login');
 }

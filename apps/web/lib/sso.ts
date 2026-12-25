@@ -82,5 +82,3 @@ export async function ssoConfig(options: SsoConfigOptions = {}): Promise<SsoConf
 export function appOrigin(request: Request): string {
   return (process.env.APP_ORIGIN ?? new URL(request.url).origin).replace(/\/+$/, '');
 }
-
-export const SSO_COOKIE = 'sso_flow';

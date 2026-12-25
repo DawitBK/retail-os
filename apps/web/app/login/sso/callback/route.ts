@@ -2,8 +2,15 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { forwardedFor } from '@/lib/client-ip';
 import { safeNext } from '@/lib/safe-path';
-import { API_URL, accessCookie, refreshCookie, type TokenPair } from '@/lib/session';
-import { SSO_COOKIE, appOrigin } from '@/lib/sso';
+import {
+  API_URL,
+  SSO_COOKIE,
+  accessCookie,
+  clearedCookie,
+  refreshCookie,
+  type TokenPair,
+} from '@/lib/session';
+import { appOrigin } from '@/lib/sso';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +22,7 @@ export async function GET(request: NextRequest) {
   const origin = appOrigin(request);
   const fail = (reason: string) => {
     const response = NextResponse.redirect(new URL(`/login?error=${reason}`, origin));
-    response.cookies.delete({ name: SSO_COOKIE, path: '/login/sso' });
+    response.cookies.set(clearedCookie(SSO_COOKIE));
     return response;
   };
 
@@ -58,6 +65,6 @@ export async function GET(request: NextRequest) {
   const response = NextResponse.redirect(new URL(safeNext(flow.next), origin));
   response.cookies.set(accessCookie(tokens));
   response.cookies.set(refreshCookie(tokens));
-  response.cookies.delete({ name: SSO_COOKIE, path: '/login/sso' });
+  response.cookies.set(clearedCookie(SSO_COOKIE));
   return response;
 }

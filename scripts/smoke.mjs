@@ -211,8 +211,13 @@ async function main() {
   const login = await anon.get('/login');
   check('the sign-in page is public', login.status === 200 && login.text.includes('Sign in'));
   check(
-    'every page forbids framing and foreign base addresses',
-    /frame-ancestors 'none'/.test(login.res.headers.get('content-security-policy') ?? ''),
+    'every script of a page carries the nonce its policy asks for',
+    (() => {
+      const policy = login.res.headers.get('content-security-policy') ?? '';
+      const nonce = /'nonce-([^']+)' 'strict-dynamic'/.exec(policy)?.[1];
+      const scripts = login.text.match(/<script\b[^>]*>/g) ?? [];
+      return Boolean(nonce) && scripts.length > 0 && scripts.every((s) => s.includes(nonce));
+    })(),
   );
   const guarded = await anon.get('/till');
   check(
@@ -225,11 +230,11 @@ async function main() {
 
   // --- the owner's session: only the refresh cookie survives, the proxy renews the rest
   const owner = await sessionFor(OWNER);
-  const o = browser({ ros_refresh: owner.refreshToken });
+  const o = browser({ '__Host-ros_refresh': owner.refreshToken });
   const home = await o.get('/');
   check(
     'an expired access token is renewed by the proxy',
-    home.status === 200 && o.jar.has('ros_access'),
+    home.status === 200 && o.jar.has('__Host-ros_access'),
     `${home.status}`,
   );
   check('the dashboard renders', home.text.includes('Sales today'));
@@ -350,7 +355,7 @@ async function main() {
   });
   check('the owner creates a cashier', staff.status === 201, JSON.stringify(staff.json));
   const cashierSession = await sessionFor(CASHIER);
-  const c = browser({ ros_refresh: cashierSession.refreshToken });
+  const c = browser({ '__Host-ros_refresh': cashierSession.refreshToken });
   const cHome = await c.get('/');
   check(
     'a cashier landing on the dashboard is sent to the till',
