@@ -40,6 +40,20 @@ docker run --rm --env-file <env-file> -e OWNER_EMAIL=<email> -e OWNER_PASSWORD=<
   retail-os-api node dist/bootstrap-admin.js
 ```
 
+### Run the API as a role that owns nothing
+
+Whoever owns the tables can switch off the triggers that guard the books, so the API should not be the
+owner. After migrating, create a restricted role (it may read, add and change rows; it cannot
+delete, change what is add-only, or alter a table), and use it in the API's `DATABASE_URL`. Migrations
+and backups keep using the owner. Repeat it after an upgrade that adds tables.
+
+```sh
+docker run --rm --env-file <owner-env-file> -e APP_DB_PASSWORD=<16+ characters> \
+  retail-os-api node dist/db/app-role.js        # APP_DB_ROLE, default retail_app
+```
+
+Backups: see [backup-and-restore.md](backup-and-restore.md).
+
 ## Health
 
 | Path                | Meaning                                                                    |
