@@ -53,7 +53,7 @@ Next.js 16 and React 19 with Tailwind for the till and back office, Vitest, pnpm
 corepack enable
 pnpm install
 pnpm db:up                       # PostgreSQL 18 in Docker
-cp .env.example .env             # then export its values, or use your own loader
+cp .env.example .env             # set your own JWT_SECRET, then export its values
 pnpm build
 pnpm --filter @retail/api db:migrate
 OWNER_EMAIL=you@example.com OWNER_PASSWORD='a long passphrase' pnpm --filter @retail/api owner:bootstrap

@@ -1,8 +1,20 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { envSchema } from './config.js';
 
 const base = { DATABASE_URL: 'postgres://u:p@localhost:5432/db', JWT_SECRET: 'x'.repeat(32) };
 const parse = (extra: Record<string, string>) => envSchema.safeParse({ ...base, ...extra });
+
+describe('JWT_SECRET', () => {
+  it('must be long, and not the example everyone can read', () => {
+    expect(parse({ JWT_SECRET: 'short' }).success).toBe(false);
+    const example = /^JWT_SECRET=(.*)$/m.exec(
+      readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8'),
+    )![1]!;
+    expect(example.length).toBeGreaterThanOrEqual(32);
+    expect(parse({ JWT_SECRET: example }).success).toBe(false);
+  });
+});
 
 describe('OIDC_INTERNAL_URL', () => {
   it("is optional: absent keeps today's behaviour", () => {

@@ -28,6 +28,19 @@ describe('sign-in lockout', () => {
     // Another account, even an unknown one, is not affected by that lock.
     expect((await login('someone-else@example.test', 'whatever it is')).status).toBe(401);
   });
+
+  it('counts guesses at the current password on the change-password form too', async () => {
+    const user = await makeStaff(ctx, 'cashier');
+    const change = (currentPassword: string) =>
+      ctx
+        .http()
+        .post('/api/v1/me/password')
+        .set(user.auth)
+        .send({ currentPassword, newPassword: 'a brand new passphrase' });
+    for (let i = 0; i < 5; i += 1) expect((await change('not it at all!!')).status).toBe(422);
+    expect((await change(PASSWORD)).status).toBe(429);
+    expect((await login(user.email, PASSWORD)).status).toBe(429);
+  });
 });
 
 describe('per-address limit', () => {

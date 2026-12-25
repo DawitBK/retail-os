@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthService } from '../src/auth/auth.service.js';
-import { makeStaff, PASSWORD, signIn, startContext, type TestContext } from './helpers.js';
+import {
+  PASSWORD,
+  type Session,
+  type TestContext,
+  makeStaff,
+  signIn,
+  startContext,
+} from './helpers.js';
 
 let ctx: TestContext;
 beforeAll(async () => {
@@ -115,7 +122,8 @@ describe('sessions', () => {
       .post('/api/v1/me/password')
       .set(staff.auth)
       .send({ currentPassword: 'not it at all!!', newPassword: 'a brand new passphrase' });
-    expect(wrong.status).toBe(401);
+    expect(wrong.status).toBe(422);
+    expect(wrong.body.code).toBe('wrong-password');
     const ok = await ctx
       .http()
       .post('/api/v1/me/password')
@@ -230,7 +238,101 @@ describe('staff administration', () => {
   });
 });
 
+describe('a session that has ended', () => {
+  const me = (who: Session) => ctx.http().get('/api/v1/me').set(who.auth);
+
+  it('takes its access token with it: after signing out, a new password, or being switched off', async () => {
+    const admin = await makeStaff(ctx, 'owner');
+    const endings: ((who: Session) => PromiseLike<{ status: number }>)[] = [
+      (who) => ctx.http().post('/api/v1/auth/logout').send({ refreshToken: who.refreshToken }),
+      (who) =>
+        ctx
+          .http()
+          .post('/api/v1/me/password')
+          .set(who.auth)
+          .send({ currentPassword: PASSWORD, newPassword: 'a brand new passphrase' }),
+      (who) =>
+        ctx
+          .http()
+          .patch(`/api/v1/staff/${who.id}`)
+          .set(admin.auth)
+          .send({ version: 1, active: false }),
+    ];
+    for (const end of endings) {
+      const who = await makeStaff(ctx, 'cashier');
+      expect((await me(who)).status).toBe(200);
+      expect((await end(who)).status).toBeLessThan(300);
+      expect((await me(who)).status).toBe(401);
+    }
+  });
+
+  it('leaves the other sessions of the same person alone when one signs out', async () => {
+    const here = await makeStaff(ctx, 'cashier');
+    const there = await signIn(ctx, here.email);
+    await ctx.http().post('/api/v1/auth/logout').send({ refreshToken: here.refreshToken });
+    expect((await me(here)).status).toBe(401);
+    expect((await me(there)).status).toBe(200);
+  });
+
+  it('keeps working while its refresh token is renewed', async () => {
+    const who = await makeStaff(ctx, 'cashier');
+    const next = await ctx
+      .http()
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: who.refreshToken });
+    expect(next.status).toBe(200);
+    expect((await me(who)).status).toBe(200);
+  });
+
+  it('gives a new role at once, not when the token runs out', async () => {
+    const admin = await makeStaff(ctx, 'owner');
+    const who = await makeStaff(ctx, 'manager');
+    const dashboard = () => ctx.http().get('/api/v1/dashboard').set(who.auth);
+    expect((await dashboard()).status).toBe(200);
+    const demoted = await ctx
+      .http()
+      .patch(`/api/v1/staff/${who.id}`)
+      .set(admin.auth)
+      .send({ version: 1, role: 'cashier' });
+    expect(demoted.status).toBe(200);
+    expect((await dashboard()).status).toBe(403);
+  });
+
+  it('is on record: signing in and out, a wrong password, a stolen token', async () => {
+    const who = await makeStaff(ctx, 'cashier');
+    await ctx
+      .http()
+      .post('/api/v1/auth/login')
+      .send({ email: who.email, password: 'wrong one!!!' });
+    const next = await ctx
+      .http()
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: who.refreshToken });
+    await ctx.http().post('/api/v1/auth/refresh').send({ refreshToken: who.refreshToken });
+    expect(next.status).toBe(200);
+    const again = await signIn(ctx, who.email);
+    await ctx.http().post('/api/v1/auth/logout').send({ refreshToken: again.refreshToken });
+    const { rows } = await ctx.pool.query(
+      `select action, actor, after from audit_log where entity_id = $1 order by id`,
+      [who.id],
+    );
+    expect(rows).toEqual([
+      { action: 'auth.signed-in', actor: who.id, after: { with: 'password' } },
+      { action: 'auth.sign-in-failed', actor: 'anonymous', after: { reason: 'wrong password' } },
+      { action: 'auth.session-token-reused', actor: 'anonymous', after: null },
+      { action: 'auth.signed-in', actor: who.id, after: { with: 'password' } },
+      { action: 'auth.signed-out', actor: who.id, after: null },
+    ]);
+  });
+});
+
 describe('platform', () => {
+  it('tells browsers and proxies to keep no copy of what the API answers', async () => {
+    const who = await makeStaff(ctx, 'cashier');
+    const r = await ctx.http().get('/api/v1/products').set(who.auth);
+    expect(r.headers['cache-control']).toBe('no-store');
+  });
+
   it('reports health and publishes the OpenAPI document without credentials', async () => {
     expect((await ctx.http().get('/health/live')).status).toBe(200);
     const ready = await ctx.http().get('/health/ready');
