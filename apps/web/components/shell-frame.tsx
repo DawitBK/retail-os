@@ -13,13 +13,13 @@ import type { Role } from '@/lib/types';
 export function ShellFrame({
   name,
   role,
-  alerts,
+  badges,
   signOut,
   children,
 }: {
   name: string;
   role: Role;
-  alerts: number;
+  badges: Record<string, number>;
   signOut: ReactNode;
   children: ReactNode;
 }) {
@@ -74,7 +74,7 @@ export function ShellFrame({
             <Icon name="close" />
           </button>
         </div>
-        <Nav role={role} alerts={alerts} onNavigate={() => setOpen(false)} />
+        <Nav role={role} badges={badges} onNavigate={() => setOpen(false)} />
       </aside>
       <div className="min-w-0">
         <header className="no-print sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-white/90 px-4 py-2.5 backdrop-blur md:px-6">

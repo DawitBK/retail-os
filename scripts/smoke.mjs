@@ -181,6 +181,7 @@ async function main() {
     DATABASE_URL: databaseUrl,
     JWT_SECRET: randomBytes(32).toString('hex'),
     PORT: String(API_PORT),
+    OUTBOX_POLL_MS: '250',
     NODE_ENV: 'production',
     LOG_LEVEL: 'warn',
   };
@@ -284,6 +285,22 @@ async function main() {
     JSON.stringify(scan.json?.items?.[0]),
   );
 
+  // --- a sale that reaches the reorder point is announced by itself
+  await o.bff('POST', '/sales', {
+    ...sale,
+    amountPaidMinor: 9_000_00,
+    items: [{ ...sale.items[0], quantity: 6 }],
+  });
+  let notices = '';
+  for (let i = 0; i < 40 && !notices.includes('is running low'); i += 1) {
+    await new Promise((r) => setTimeout(r, 250));
+    notices = (await o.get('/notifications')).text;
+  }
+  check(
+    'a product that runs low is on the notifications page',
+    notices.includes('Smoke Phone is running low'),
+  );
+
   const salePage = await o.get(`/sales/${first.json?.id}`);
   check(
     'the sale page shows the receipt',
@@ -308,6 +325,7 @@ async function main() {
     '/suppliers',
     '/purchases',
     '/alerts',
+    '/notifications',
     '/damage',
     '/stock-audits',
     '/accounting/journal',

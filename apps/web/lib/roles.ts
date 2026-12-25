@@ -20,6 +20,13 @@ export interface NavItem {
 
 export const NAV: NavItem[] = [
   { href: '/', icon: 'dashboard', label: 'Dashboard', roles: WATCHERS, group: 'Sell' },
+  {
+    href: '/notifications',
+    icon: 'notifications',
+    label: 'Notifications',
+    roles: WATCHERS,
+    group: 'Sell',
+  },
   { href: '/till', icon: 'till', label: 'Till', roles: FLOOR, group: 'Sell' },
   {
     href: '/sales',
