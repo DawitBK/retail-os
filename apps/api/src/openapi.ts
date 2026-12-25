@@ -15,6 +15,7 @@ import * as imp from './imports/import.contract.js';
 import { Public } from './common/auth.js';
 import { idempotencyHeaderSchema } from './common/idempotency.js';
 import * as notif from './notifications/notifications.contract.js';
+import * as cash from './operations/cash-counts.contract.js';
 import * as ops from './operations/operations.contract.js';
 import * as par from './parties/parties.contract.js';
 import * as per from './accounting/periods.contract.js';
@@ -612,6 +613,53 @@ export function openApiDocument(): Record<string, unknown> {
       params: idParams,
       body: appr.rejectSchema,
       ok: ok(appr.approvalSchema),
+    },
+
+    // cash counts
+    {
+      access: 'till',
+      method: 'post',
+      path: '/cash-counts',
+      id: 'countCash',
+      summary: 'Hand in the cash that was counted; a difference waits for the office',
+      tag: 'cash',
+      headers: idempotencyHeaderSchema,
+      body: cash.createCashCountSchema,
+      ok: created(cash.cashCountSchema),
+    },
+    {
+      access: 'staff',
+      method: 'get',
+      path: '/cash-counts',
+      id: 'listCashCounts',
+      summary: 'List cash counts (cashiers see their own, without the difference)',
+      tag: 'cash',
+      query: cash.listCashCountsQuerySchema,
+      ok: ok(cash.cashCountPageSchema),
+    },
+    {
+      access: 'managers',
+      method: 'post',
+      path: '/cash-counts/{id}/accept',
+      id: 'acceptCashDifference',
+      summary: 'Book the difference; above the limit only the owner can',
+      tag: 'cash',
+      headers: idempotencyHeaderSchema,
+      params: idParams,
+      body: ops.decideDamageSchema,
+      ok: ok(cash.cashCountSchema),
+    },
+    {
+      access: 'managers',
+      method: 'post',
+      path: '/cash-counts/{id}/reject',
+      id: 'rejectCashCount',
+      summary: 'The count was wrong: book nothing and count again',
+      tag: 'cash',
+      headers: idempotencyHeaderSchema,
+      params: idParams,
+      body: ops.rejectDamageSchema,
+      ok: ok(cash.cashCountSchema),
     },
 
     // sales

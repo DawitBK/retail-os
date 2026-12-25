@@ -37,6 +37,7 @@ export async function createApp(env: Env, options: AppOptions = {}): Promise<INe
         rules: {
           cashiersSeeCosts: env.CASHIERS_SEE_COSTS,
           ownerApprovalAboveMinor: env.OWNER_APPROVAL_ABOVE,
+          cashCountReminder: env.CASH_COUNT_REMINDER,
         },
       },
     ),

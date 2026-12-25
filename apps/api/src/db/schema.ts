@@ -915,6 +915,58 @@ export const damageRecords = pgTable(
   ],
 );
 
+export const CASH_COUNT_STATUSES = [
+  'BALANCED',
+  'PENDING',
+  'ACCEPTED',
+  'REJECTED',
+  'REPLACED',
+] as const;
+export const cashCountNumberSeq = pgSequence('cash_count_number_seq', { startWith: 1 });
+
+/** The cash in the shop, counted at closing and held against the books. */
+export const cashCounts = pgTable(
+  'cash_counts',
+  {
+    id: id(),
+    number: text('number').notNull(),
+    countedMinor: money('counted_minor').notNull(),
+    /** Cash in hand in the books at the moment of the count. */
+    expectedMinor: money('expected_minor').notNull(),
+    status: text('status', { enum: CASH_COUNT_STATUSES }).notNull(),
+    notes: text('notes'),
+    countedBy: uuid('counted_by')
+      .notNull()
+      .references(() => users.id),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decisionNote: text('decision_note'),
+    journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      'cash_counts_status_valid',
+      sql`${t.status} in ('BALANCED', 'PENDING', 'ACCEPTED', 'REJECTED', 'REPLACED')`,
+    ),
+    check('cash_counts_counted_non_negative', sql`${t.countedMinor} >= 0`),
+    check(
+      'cash_counts_balanced',
+      sql`(${t.status} = 'BALANCED') = (${t.countedMinor} = ${t.expectedMinor})`,
+    ),
+    check(
+      'cash_counts_booked',
+      sql`(${t.status} = 'ACCEPTED') = (${t.journalEntryId} is not null)`,
+    ),
+    uniqueIndex('cash_counts_number_uq').on(t.number),
+    // One question about the cash at a time.
+    uniqueIndex('cash_counts_pending_uq')
+      .on(t.status)
+      .where(sql`${t.status} = 'PENDING'`),
+    index('cash_counts_created_idx').on(t.createdAt),
+  ],
+);
+
 export const auditNumberSeq = pgSequence('stock_audit_number_seq', { startWith: 1 });
 
 export const stockAudits = pgTable(

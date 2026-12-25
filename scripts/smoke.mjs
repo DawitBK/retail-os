@@ -395,7 +395,7 @@ async function main() {
     cHome.status === 307 && cHome.location?.endsWith('/till'),
     `${cHome.status} ${cHome.location}`,
   );
-  for (const page of ['/damage', '/stock-audits']) {
+  for (const page of ['/damage', '/stock-audits', '/cash-counts']) {
     const r = await c.get(page);
     check(`a cashier can open ${page}`, r.status === 200, `${r.status}`);
   }
@@ -403,6 +403,12 @@ async function main() {
   check(
     'a cashier is not told what a sale earned',
     cSales.status === 200 && cSales.json.items.every((s) => s.grossProfitMinor === null),
+  );
+  const cCash = await c.bff('POST', '/cash-counts', { countedMinor: 1 });
+  check(
+    'a cashier hands in a cash count and is not told the difference',
+    cCash.status === 201 && cCash.json.status === null && cCash.json.expectedMinor === null,
+    JSON.stringify(cCash.json),
   );
   const cAccount = await c.get('/account');
   check(

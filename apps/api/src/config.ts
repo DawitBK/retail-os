@@ -53,6 +53,8 @@ export const envSchema = baseEnvSchema.extend({
         .transform((birr) => birr * 100),
     ])
     .default(5000 * 100),
+  /** Warn on the Alerts page when cash moved on an earlier day and was not counted since. */
+  CASH_COUNT_REMINDER: z.stringbool().default(true),
   /** Cashiers see cost prices, stock values and the profit on a sale only when this is on. */
   CASHIERS_SEE_COSTS: z.stringbool().default(false),
   /** How often the API looks for events to turn into notifications, in milliseconds; 0 turns that off in this process. */

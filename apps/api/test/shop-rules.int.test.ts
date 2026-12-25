@@ -41,6 +41,8 @@ const get = (who: Session, path: string, on = ctx) => on.http().get(`/api/v1${pa
 const post = (who: Session, path: string, body: object = {}, on = ctx) =>
   on.http().post(`/api/v1${path}`).set(who.auth).send(body);
 
+const outcomeOf = (r: { status: number; body: { code?: string } }) => [r.status, r.body.code];
+
 describe('what goods cost', () => {
   it('is empty in every answer to a cashier, and filled in for the others', async () => {
     const p = await product(5, 61_357, 120_000);
@@ -328,5 +330,140 @@ describe('the owner’s approval', () => {
       }
     }
     expect(outcomes).toEqual([201, 403, 201, 403, 201, 201]);
+  });
+});
+
+describe('the cash count at closing', () => {
+  const count = (who: Session, countedMinor: number, on = ctx) =>
+    post(who, '/cash-counts', { countedMinor }, on);
+  const inTheBooks = async () => {
+    const accounts = (
+      await get(team.owner, '/accounting/trial-balance?from=2020-01-01&to=2100-01-01')
+    ).body.accounts as { code: string; closingMinor: number }[];
+    const of = (code: string) => accounts.find((a) => a.code === code)?.closingMinor ?? 0;
+    return { cash: of('1000'), differences: of('6130') };
+  };
+  const cashAlerts = async (on = ctx, who = team.owner) =>
+    (await get(who, '/alerts', on)).body.alerts
+      .map((a: { type: string }) => a.type)
+      .filter((t: string) => t.startsWith('CASH_'));
+
+  it('says what is missing to the office, and nothing to the cashier who counted', async () => {
+    const { cash, differences } = await inTheBooks();
+    const r = await count(team.cashier, cash - 20_000);
+    expect(r.status).toBe(201);
+    const blind = { expectedMinor: null, differenceMinor: null, status: null };
+    expect(r.body).toMatchObject({ countedMinor: cash - 20_000, ...blind });
+    expect(JSON.stringify((await get(team.cashier, '/cash-counts')).body.items)).not.toMatch(
+      new RegExp(`${cash}|20000|PENDING`),
+    );
+    const filtered = (await get(team.cashier, '/cash-counts?status=BALANCED')).body;
+    expect(filtered.page.total).toBe(1);
+    expect((await get(team.accountant, '/cash-counts')).body.items[0]).toMatchObject({
+      expectedMinor: cash,
+      differenceMinor: -20_000,
+      status: 'PENDING',
+    });
+    expect(await cashAlerts()).toEqual(['CASH_DIFFERENCE']);
+    // Nothing is booked by counting.
+    expect(await inTheBooks()).toEqual({ cash, differences });
+
+    expect((await post(team.cashier, `/cash-counts/${r.body.id}/accept`)).status).toBe(403);
+    const accepted = await post(team.manager, `/cash-counts/${r.body.id}/accept`);
+    expect(accepted.body).toMatchObject({ status: 'ACCEPTED', differenceMinor: -20_000 });
+    expect(await inTheBooks()).toEqual({ cash: cash - 20_000, differences: differences + 20_000 });
+    expect((await post(team.owner, `/cash-counts/${r.body.id}/accept`)).status).toBe(409);
+    expect(await cashAlerts()).toEqual([]);
+    const again = await count(team.manager, cash - 20_000);
+    expect(again.body).toMatchObject({ status: 'BALANCED', differenceMinor: 0 });
+  });
+
+  it('takes too much cash into the books as well, and a large difference only from the owner', async () => {
+    const before = await inTheBooks();
+    const { id } = (await count(team.cashier, before.cash + 500_001)).body;
+    const refused = await post(team.manager, `/cash-counts/${id}/accept`);
+    expect(outcomeOf(refused)).toEqual([403, 'owner-only']);
+    expect((await post(team.owner, `/cash-counts/${id}/accept`)).status).toBe(200);
+    expect(await inTheBooks()).toEqual({
+      cash: before.cash + 500_001,
+      differences: before.differences - 500_001,
+    });
+    const small = (await count(team.cashier, before.cash + 1_000_001)).body;
+    expect((await post(team.manager, `/cash-counts/${small.id}/accept`)).status).toBe(200);
+  });
+
+  it('is decided by someone else than the manager who counted, and booked as it was counted', async () => {
+    const { cash } = await inTheBooks();
+    const own = (await count(team.manager, cash - 100)).body;
+    const refused = await post(team.manager, `/cash-counts/${own.id}/accept`);
+    expect(outcomeOf(refused)).toEqual([403, 'self-approval']);
+    // Selling goes on while the count waits: the difference stays what it was.
+    const p = await product(5, 1_000, 5_000);
+    await post(team.cashier, '/sales', {
+      paymentMethod: 'CASH',
+      items: [{ productId: p.id, quantity: 1 }],
+    });
+    const second = await makeStaff(ctx, 'manager');
+    expect((await post(second, `/cash-counts/${own.id}/accept`)).status).toBe(200);
+    expect((await inTheBooks()).cash).toBe(cash + 5_000 - 100);
+    // The owner has nobody to ask.
+    const theirs = (await count(team.owner, cash)).body;
+    expect((await post(team.owner, `/cash-counts/${theirs.id}/accept`)).status).toBe(200);
+  });
+
+  it('is counted again after a mistake, and the new count takes the place of the old', async () => {
+    const before = await inTheBooks();
+    const wrong = (await count(team.cashier, before.cash * 10 + 1)).body;
+    const no = await post(team.manager, `/cash-counts/${wrong.id}/reject`, { note: 'One nought' });
+    expect(no.body).toMatchObject({ status: 'REJECTED', decisionNote: 'One nought' });
+    const first = (await count(team.cashier, before.cash - 7)).body;
+    const both = await Promise.all([
+      count(team.cashier, before.cash - 8),
+      count(team.cashier, before.cash - 9),
+    ]);
+    expect(both.map((r) => r.status)).toEqual([201, 201]);
+    const items = (await get(team.manager, '/cash-counts?limit=3')).body.items as {
+      id: string;
+      status: string;
+    }[];
+    expect(items.map((c) => c.status).sort()).toEqual(['PENDING', 'REPLACED', 'REPLACED']);
+    expect((await post(team.manager, `/cash-counts/${first.id}/accept`)).status).toBe(409);
+    expect(await inTheBooks()).toEqual(before);
+    await count(team.cashier, before.cash);
+  });
+
+  it('is asked for when the day is over and cash has moved, unless the shop turned that off', async () => {
+    const p = await product(5, 1_000, 5_000);
+    const sell = () =>
+      post(team.cashier, '/sales', {
+        paymentMethod: 'CASH',
+        items: [{ productId: p.id, quantity: 1 }],
+      });
+    await sell();
+    expect(await cashAlerts()).toEqual([]);
+    const tomorrow = async <T>(work: () => Promise<T>) => {
+      const restore = useClock(() => new Date(Date.now() + 24 * 3_600_000));
+      try {
+        return await work();
+      } finally {
+        restore();
+      }
+    };
+    // Office sessions last long enough to look the next day.
+    expect(await tomorrow(() => cashAlerts())).toEqual(['CASH_NOT_COUNTED']);
+    await count(team.cashier, (await inTheBooks()).cash);
+    expect(await tomorrow(() => cashAlerts())).toEqual([]);
+    await sell();
+    const quiet = await startContext({ CASH_COUNT_REMINDER: 'false' });
+    try {
+      expect(await tomorrow(() => cashAlerts(quiet))).toEqual([]);
+    } finally {
+      await quiet.close();
+    }
+  });
+
+  it('is not for the accountant to hand in', async () => {
+    expect((await count(team.accountant, 1)).status).toBe(403);
+    expect((await count(team.cashier, -1)).status).toBe(400);
   });
 });

@@ -19,10 +19,16 @@ export interface ShopRules {
   cashiersSeeCosts: boolean;
   /** Above this a manager's refund, void or discount waits for the owner; null means never, 0 means always. */
   ownerApprovalAboveMinor: number | null;
+  /** Whether to warn when cash moved on an earlier day and nobody has counted it since. */
+  cashCountReminder: boolean;
 }
 
 /** For the commands that borrow the services without anyone signed in, such as the demo data. */
-export const NO_RULES: ShopRules = { cashiersSeeCosts: true, ownerApprovalAboveMinor: null };
+export const NO_RULES: ShopRules = {
+  cashiersSeeCosts: true,
+  ownerApprovalAboveMinor: null,
+  cashCountReminder: false,
+};
 
 export const SHOP_RULES = 'SHOP_RULES';
 

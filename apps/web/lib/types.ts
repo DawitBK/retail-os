@@ -183,6 +183,20 @@ export interface Me extends User {
   mustDo: 'change-password' | 'set-up-codes' | null;
 }
 
+export interface CashCount {
+  id: string;
+  number: string;
+  countedMinor: number;
+  /** These three are empty for a cashier. */
+  expectedMinor: number | null;
+  differenceMinor: number | null;
+  status: 'BALANCED' | 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'REPLACED' | null;
+  notes: string | null;
+  countedBy: { id: string; name: string };
+  decisionNote: string | null;
+  createdAt: string;
+}
+
 export interface Approval {
   id: string;
   kind: 'SALE_DISCOUNT' | 'SALE_RETURN' | 'SALE_VOID' | 'EXPENSE_VOID';

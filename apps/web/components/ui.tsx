@@ -25,6 +25,8 @@ export function statusTone(status: string): Tone {
     case 'RECEIVED':
     case 'PAID':
     case 'POSTED':
+    case 'BALANCED':
+    case 'ACCEPTED':
       return 'good';
     case 'VOIDED':
     case 'REJECTED':

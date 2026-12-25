@@ -160,14 +160,17 @@ export const auditPageSchema = pageSchema(auditSummarySchema);
 
 // ---- alerts and dashboard ----
 
+export const ALERT_TYPES = [
+  'OUT_OF_STOCK',
+  'LOW_STOCK',
+  'NEGATIVE_MARGIN',
+  'DEAD_STOCK',
+  'DAMAGE_PENDING_APPROVAL',
+  'CASH_NOT_COUNTED',
+  'CASH_DIFFERENCE',
+] as const;
 export const alertSchema = z.object({
-  type: z.enum([
-    'OUT_OF_STOCK',
-    'LOW_STOCK',
-    'NEGATIVE_MARGIN',
-    'DEAD_STOCK',
-    'DAMAGE_PENDING_APPROVAL',
-  ]),
+  type: z.enum(ALERT_TYPES),
   severity: z.enum(['INFO', 'WARNING', 'CRITICAL']),
   productId: z.uuid().nullable(),
   title: z.string(),
