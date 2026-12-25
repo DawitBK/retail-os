@@ -5,6 +5,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { z } from 'zod';
 import { hashPassword } from './auth/auth.service.js';
+import { weakness } from './auth/weak-password.js';
 import { users } from './db/schema.js';
 
 /**
@@ -19,6 +20,12 @@ const env = parseEnv(
     OWNER_PASSWORD: z.string().min(12).max(128),
   }),
 );
+
+const problem = weakness(env.OWNER_PASSWORD, [env.OWNER_EMAIL]);
+if (problem) {
+  process.stderr.write(`OWNER_PASSWORD: ${problem}. Choose another one.\n`);
+  process.exit(1);
+}
 
 const pool = new pg.Pool({ connectionString: env.DATABASE_URL, max: 1 });
 try {

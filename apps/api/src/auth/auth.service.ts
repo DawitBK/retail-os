@@ -28,6 +28,7 @@ import type {
   UserDto,
 } from './auth.contract.js';
 import { now } from '../common/time.js';
+import { weakness } from './weak-password.js';
 
 export const toUserDto = (row: UserRow): UserDto => ({
   id: row.id,
@@ -73,6 +74,16 @@ function assertNotLocked(email: string): void {
     throw e;
   }
 }
+
+/** Refuse a password that would be guessed early, and say which field it was in. */
+export function assertStrong(password: string, about: string[], field: string): void {
+  const problem = weakness(password, about);
+  if (problem) throw weakPassword(problem, field);
+}
+const weakPassword = (message: string, field: string) =>
+  new ProblemException(422, 'weak-password', 'Choose another password', message, {
+    errors: [{ path: field, message, code: 'weak-password' }],
+  });
 
 export const hashPassword = (password: string) => argon2.hash(password, ARGON2);
 
@@ -309,6 +320,10 @@ export class AuthService {
       throw unprocessable('wrong-password', 'The current password is not correct');
     }
     loginFailures.reset(row.email);
+    if (input.newPassword === input.currentPassword) {
+      throw weakPassword('This is the password you have now', 'newPassword');
+    }
+    assertStrong(input.newPassword, [row.email, row.firstName, row.lastName], 'newPassword');
     const passwordHash = await hashPassword(input.newPassword);
     await this.db.transaction(async (tx) => {
       await tx
@@ -326,6 +341,7 @@ export class AuthService {
   }
 
   async createStaff(actor: Principal, input: CreateStaff): Promise<UserDto> {
+    assertStrong(input.password, [input.email, input.firstName, input.lastName], 'password');
     const passwordHash = await hashPassword(input.password);
     try {
       return await this.db.transaction(async (tx) => {
@@ -409,6 +425,13 @@ export class AuthService {
         throw notFound(`Staff member ${id} does not exist`);
       if (current.version !== input.version) {
         throw versionConflict('staff member', current.version, input.version);
+      }
+      if (input.password) {
+        assertStrong(
+          input.password,
+          [current.email, input.firstName ?? current.firstName, input.lastName ?? current.lastName],
+          'password',
+        );
       }
       const [row] = await tx
         .update(users)

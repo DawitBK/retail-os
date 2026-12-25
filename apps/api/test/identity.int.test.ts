@@ -147,6 +147,40 @@ describe('sessions', () => {
   });
 });
 
+describe('a password that is easy to guess', () => {
+  it('is refused wherever one is set, with the reason beside the field', async () => {
+    const admin = await makeStaff(ctx, 'owner');
+    const who = await makeStaff(ctx, 'cashier');
+    const change = (newPassword: string) =>
+      ctx
+        .http()
+        .post('/api/v1/me/password')
+        .set(who.auth)
+        .send({ currentPassword: PASSWORD, newPassword });
+    const refused = await change('password1234');
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({
+      code: 'weak-password',
+      errors: [{ path: 'newPassword' }],
+    });
+    expect((await change(PASSWORD)).body.code).toBe('weak-password');
+
+    const body = { firstName: 'Hana', lastName: 'Bekele', role: 'cashier' };
+    const created = await ctx
+      .http()
+      .post('/api/v1/staff')
+      .set(admin.auth)
+      .send({ ...body, email: `${randomUUID()}@example.test`, password: 'HanaBekele123' });
+    expect(created.body.code).toBe('weak-password');
+    const reset = await ctx
+      .http()
+      .patch(`/api/v1/staff/${who.id}`)
+      .set(admin.auth)
+      .send({ version: 1, password: 'passwordpassword' });
+    expect(reset.body.code).toBe('weak-password');
+  });
+});
+
 describe('staff administration', () => {
   it('lets only the owner create and manage staff', async () => {
     const admin = await makeStaff(ctx, 'owner');
