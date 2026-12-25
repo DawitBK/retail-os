@@ -14,20 +14,24 @@ export interface AppOptions {
 export async function createApp(env: Env, options: AppOptions = {}): Promise<INestApplication> {
   configureTimezone(env.BUSINESS_TIMEZONE);
   const app = await NestFactory.create(
-    AppModule.register(env.DATABASE_URL, {
-      jwtSecret: env.JWT_SECRET,
-      accessTtlSeconds: env.ACCESS_TOKEN_TTL_SECONDS,
-      refreshTtlSeconds: env.REFRESH_TOKEN_TTL_SECONDS,
-      oidc:
-        env.OIDC_ISSUER && env.OIDC_CLIENT_ID && env.OIDC_CLIENT_SECRET
-          ? {
-              issuer: env.OIDC_ISSUER,
-              clientId: env.OIDC_CLIENT_ID,
-              clientSecret: env.OIDC_CLIENT_SECRET,
-              internalUrl: env.OIDC_INTERNAL_URL,
-            }
-          : undefined,
-    }),
+    AppModule.register(
+      env.DATABASE_URL,
+      {
+        jwtSecret: env.JWT_SECRET,
+        accessTtlSeconds: env.ACCESS_TOKEN_TTL_SECONDS,
+        refreshTtlSeconds: env.REFRESH_TOKEN_TTL_SECONDS,
+        oidc:
+          env.OIDC_ISSUER && env.OIDC_CLIENT_ID && env.OIDC_CLIENT_SECRET
+            ? {
+                issuer: env.OIDC_ISSUER,
+                clientId: env.OIDC_CLIENT_ID,
+                clientSecret: env.OIDC_CLIENT_SECRET,
+                internalUrl: env.OIDC_INTERNAL_URL,
+              }
+            : undefined,
+      },
+      { pollMs: env.OUTBOX_POLL_MS },
+    ),
     { logger: env.NODE_ENV === 'test' ? false : ['error', 'warn'] },
   );
   applyKit(app, options.logger);

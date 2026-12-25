@@ -962,12 +962,57 @@ export const outboxEvents = pgTable(
     topic: text('topic').notNull(),
     payload: jsonb('payload').notNull(),
     createdAt: createdAt(),
+    /** Set once, when the dispatcher has done everything the event asks for. */
     processedAt: timestamp('processed_at', { withTimezone: true }),
+    /** How often handling it failed, why, and when to try again. */
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$defaultFn(() => now()),
+    /** Set when the last attempt failed too: it is kept, with the reason, for a person to look at. */
+    failedAt: timestamp('failed_at', { withTimezone: true }),
   },
   (t) => [
-    index('outbox_unprocessed_idx')
-      .on(t.createdAt)
-      .where(sql`${t.processedAt} is null`),
+    index('outbox_pending_idx')
+      .on(t.nextAttemptAt, t.id)
+      .where(sql`${t.processedAt} is null and ${t.failedAt} is null`),
+    check('outbox_one_ending', sql`${t.processedAt} is null or ${t.failedAt} is null`),
+  ],
+);
+
+export const NOTIFICATION_KINDS = ['LOW_STOCK', 'OUT_OF_STOCK', 'YEAR_CLOSED'] as const;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
+/** Something that happened and that a person should know, one row per person. Made by the outbox dispatcher. */
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    eventId: bigint('event_id', { mode: 'number' })
+      .notNull()
+      .references(() => outboxEvents.id),
+    kind: text('kind', { enum: NOTIFICATION_KINDS }).notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    /** A page of the web app, never an outside address. */
+    link: text('link').notNull(),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      'notifications_kind_valid',
+      sql`${t.kind} in ('LOW_STOCK', 'OUT_OF_STOCK', 'YEAR_CLOSED')`,
+    ),
+    check('notifications_link_local', sql`${t.link} ~ '^/([^/]|$)'`),
+    // One per person per event: an event that is handled twice cannot tell anyone twice.
+    uniqueIndex('notifications_event_user_uq').on(t.eventId, t.userId),
+    index('notifications_user_idx').on(t.userId, t.createdAt),
   ],
 );
 

@@ -155,6 +155,9 @@ export class DamageService {
         before: toDto(record),
         after: dto,
       });
+      await tx
+        .insert(outboxEvents)
+        .values({ topic: 'damage.approved', payload: { damageId: id, number: record.number } });
       return dto;
     });
   }

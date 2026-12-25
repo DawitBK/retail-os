@@ -12,6 +12,7 @@ import * as auth from './auth/auth.contract.js';
 import * as cat from './catalog/catalog.contract.js';
 import * as imp from './imports/import.contract.js';
 import { Public } from './common/auth.js';
+import * as notif from './notifications/notifications.contract.js';
 import * as ops from './operations/operations.contract.js';
 import * as par from './parties/parties.contract.js';
 import * as per from './accounting/periods.contract.js';
@@ -1039,6 +1040,45 @@ export function openApiDocument(): Record<string, unknown> {
       tag: 'import',
       body: imp.importInventorySchema,
       ok: ok(imp.importReportSchema),
+    },
+    // notifications
+    {
+      access: 'staff',
+      method: 'get',
+      path: '/notifications',
+      id: 'listNotifications',
+      summary: 'Your own notifications, newest first',
+      tag: 'notifications',
+      query: o(notif.listNotificationsQuerySchema),
+      ok: ok(notif.notificationPageSchema),
+    },
+    {
+      access: 'staff',
+      method: 'get',
+      path: '/notifications/unread-count',
+      id: 'countUnreadNotifications',
+      summary: 'How many of your notifications you have not read',
+      tag: 'notifications',
+      ok: ok(notif.unreadCountSchema),
+    },
+    {
+      access: 'staff',
+      method: 'post',
+      path: '/notifications/{id}/read',
+      id: 'readNotification',
+      summary: 'Mark one of your notifications as read',
+      tag: 'notifications',
+      params: idParams,
+      ok: none,
+    },
+    {
+      access: 'staff',
+      method: 'post',
+      path: '/notifications/read-all',
+      id: 'readAllNotifications',
+      summary: 'Mark all your notifications as read',
+      tag: 'notifications',
+      ok: ok(notif.readAllSchema),
     },
   ];
   for (const s of specs) registry.add(route(s));

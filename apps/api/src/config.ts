@@ -26,6 +26,13 @@ export const envSchema = baseEnvSchema.extend({
     .url({ protocol: /^https?$/, error: 'must be an absolute http or https URL' })
     .refine((value) => !value.endsWith('/'), 'must not end with a slash')
     .optional(),
+  /** How often the API looks for events to turn into notifications, in milliseconds; 0 turns that off in this process. */
+  OUTBOX_POLL_MS: z.coerce
+    .number()
+    .int()
+    .max(3_600_000)
+    .refine((ms) => ms === 0 || ms >= 100, 'must be 0 (off) or at least 100')
+    .default(5000),
   /** The shop's time zone: it decides which day a sale or an expense belongs to. */
   BUSINESS_TIMEZONE: z.string().min(1).default('Africa/Addis_Ababa'),
 });

@@ -31,6 +31,8 @@ export async function startContext(): Promise<TestContext> {
     ...process.env,
     NODE_ENV: 'test',
     JWT_SECRET: 'test-secret-test-secret-test-secret-123456',
+    // Tests dispatch when they mean to, not whenever a timer fires.
+    OUTBOX_POLL_MS: '0',
   });
   const app = await createApp(env);
   const pool = new pg.Pool({ connectionString: process.env['DATABASE_URL'], max: 3 });

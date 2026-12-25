@@ -51,6 +51,12 @@ const MATRIX: {
 }[] = [
   { name: 'read the catalogue', method: 'get', path: () => '/api/v1/products', who: ALL_ALLOW },
   {
+    name: 'read your own notifications',
+    method: 'get',
+    path: () => '/api/v1/notifications',
+    who: ALL_ALLOW,
+  },
+  {
     name: 'create a product',
     method: 'post',
     path: () => '/api/v1/products',
