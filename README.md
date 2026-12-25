@@ -20,7 +20,7 @@ but nothing in the rules is specific to one shop.
 | Insight       | alerts, dashboard, stock efficiency (turnover, days of inventory, GMROI), profit by group, cash flow statement, monthly trajectory, forecasts and purchase suggestions ([docs/analytics.md](docs/analytics.md)) |
 | Notifications | owner and managers hear once when a product reaches its reorder point or runs out, and everyone who works with the books when a year is closed ([docs/notifications.md](docs/notifications.md))                 |
 | Import        | catalogue and opening stock from a CSV file, all rows or none, with a dry run                                                                                                                                   |
-| Control       | roles owner, manager, accountant, cashier; audit trail; voids reverse instead of delete; idempotent sales                                                                                                       |
+| Control       | roles owner, manager, accountant, cashier; audit trail; voids reverse instead of delete; nothing is recorded twice; one-time codes                                                                              |
 
 Money is integer minor units (santim), never a float.
 

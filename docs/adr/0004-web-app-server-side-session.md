@@ -13,7 +13,7 @@ access token and a rotating refresh token, and treats the reuse of an old refres
 - **Tokens never reach page JavaScript.** Both live in `httpOnly`, `SameSite=Lax`, `Secure`
   (in production) cookies set by the web server. Server components call the API directly with the
   access token; browser code calls `/bff/*`, one route handler that adds the token and forwards the
-  request, including the `Idempotency-Key` header the till uses.
+  request, including the `Idempotency-Key` header.
 - **`proxy.ts` renews the access token** before a page renders. The access cookie expires a few
   seconds before the token, so its absence means "refresh now". Concurrent requests that carry the
   same refresh token share one refresh (a short in-process cache), because several parallel
@@ -22,9 +22,9 @@ access token and a rotating refresh token, and treats the reuse of an old refres
 - **The browser never decides money.** The till sends what was bought and how it was paid; the
   server prices it. The till shows a total for the cashier but the receipt always comes from the
   API's response.
-- **One idempotency key per unchanged sale.** The till keeps the key across a retry after a network
-  failure and discards it the moment the cart or payment changes, so a double click cannot sell
-  twice and an edited cart is a new sale.
+- **One idempotency key per unanswered request.** Every form keeps the key until there is an answer, so
+  sending the same again after a network failure is recorded once, and an edited cart is a new sale. After ten
+  minutes the same again is meant as a second one.
 - **Roles hide, the API refuses.** The navigation and buttons follow the role, but every rule is
   enforced again by the API; the web app never grants anything.
 

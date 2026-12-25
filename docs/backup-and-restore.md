@@ -92,7 +92,8 @@ A backup on the same computer does not survive a thief, a fire or a broken disk.
   disk with encryption switched on (BitLocker, LUKS), and never send a backup by email or chat.
 
 Two things are not in it. Keep them with the owner's other important papers: the API's settings
-(`JWT_SECRET` and the rest of its environment) and the passwords of the database roles.
+(`JWT_SECRET` and the rest of its environment) and the passwords of the database roles. Without the same
+`JWT_SECRET` nobody's one-time codes work on the restored copy; recovery codes still do.
 
 ## Restore
 
