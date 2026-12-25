@@ -3,6 +3,7 @@ import { HealthModule } from '@retail/kit';
 import type pg from 'pg';
 import { AccountingModule } from './accounting/accounting.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
+import { ApprovalsModule } from './approvals/approvals.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
 import type { AuthConfig } from './common/auth.js';
@@ -42,6 +43,7 @@ export class AppModule {
             },
           })) as never,
         }),
+        ApprovalsModule,
         CatalogModule,
         PartiesModule,
         SalesModule,

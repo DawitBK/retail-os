@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { now } from '../common/time.js';
 import { DB, type Database, type Tx } from '../db/db.module.js';
 import {
+  approvals,
   inventoryMovements,
   notifications,
   outboxEvents,
@@ -17,7 +18,14 @@ import {
   users,
   type Role,
 } from '../db/schema.js';
-import { accountLockedMessage, stockMessage, yearClosedMessage, type Message } from './messages.js';
+import {
+  accountLockedMessage,
+  approvalDecidedMessage,
+  approvalNeededMessage,
+  stockMessage,
+  yearClosedMessage,
+  type Message,
+} from './messages.js';
 
 export const OUTBOX_OPTIONS = 'RETAIL_OUTBOX_OPTIONS';
 
@@ -51,6 +59,7 @@ const yearClosedPayload = z.object({
   netProfitMinor: z.number().int(),
 });
 
+const approvalPayload = z.object({ approvalId: z.uuid() });
 const lockedOutPayload = z.object({ userId: z.uuid(), address: z.string().nullable() });
 
 /** 5 s, 20 s, 80 s, then about 5 minutes. */
@@ -173,6 +182,22 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
       // The platform administrator is hidden from every other owner, also here.
       const only = person.platformAdmin ? person.id : undefined;
       await this.tell(tx, event, OWNERS, accountLockedMessage({ ...person, address }), only);
+    } else if (event.topic === 'approval.requested' || event.topic === 'approval.decided') {
+      const { approvalId } = approvalPayload.parse(event.payload);
+      const [found] = await tx
+        .select({ approval: approvals, first: users.firstName, last: users.lastName })
+        .from(approvals)
+        .innerJoin(users, eq(users.id, approvals.requestedBy))
+        .where(eq(approvals.id, approvalId));
+      if (!found) return;
+      const { approval, first, last } = found;
+      if (event.topic === 'approval.requested') {
+        if (approval.status !== 'PENDING') return;
+        await this.tell(tx, event, OWNERS, approvalNeededMessage(approval, `${first} ${last}`));
+      } else {
+        const message = approvalDecidedMessage(approval, approval.status !== 'REJECTED');
+        await this.tell(tx, event, BUYERS, message, approval.requestedBy);
+      }
     }
     // Every other event is on record, and nobody has to be told.
   }

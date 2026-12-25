@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 import * as acc from './accounting/accounting.contract.js';
 import * as ana from './analytics/analytics.contract.js';
+import * as appr from './approvals/approvals.contract.js';
 import * as auth from './auth/auth.contract.js';
 import * as cat from './catalog/catalog.contract.js';
 import * as imp from './imports/import.contract.js';
@@ -575,6 +576,42 @@ export function openApiDocument(): Record<string, unknown> {
       tag: 'parties',
       params: idParams,
       ok: none,
+    },
+
+    // approvals
+    {
+      access: 'managers',
+      method: 'get',
+      path: '/approvals',
+      id: 'listApprovals',
+      summary: 'What managers asked the owner (a manager sees their own)',
+      tag: 'approvals',
+      query: appr.listApprovalsQuerySchema,
+      ok: ok(appr.approvalPageSchema),
+    },
+    {
+      access: 'owner',
+      method: 'post',
+      path: '/approvals/{id}/approve',
+      id: 'approveRequest',
+      summary: 'Allow it once, within 24 hours',
+      tag: 'approvals',
+      headers: idempotencyHeaderSchema,
+      params: idParams,
+      body: appr.approveSchema,
+      ok: ok(appr.approvalSchema),
+    },
+    {
+      access: 'owner',
+      method: 'post',
+      path: '/approvals/{id}/reject',
+      id: 'rejectRequest',
+      summary: 'Refuse it, with a reason',
+      tag: 'approvals',
+      headers: idempotencyHeaderSchema,
+      params: idParams,
+      body: appr.rejectSchema,
+      ok: ok(appr.approvalSchema),
     },
 
     // sales

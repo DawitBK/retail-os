@@ -38,6 +38,21 @@ export const envSchema = baseEnvSchema.extend({
     .url({ protocol: /^https?$/, error: 'must be an absolute http or https URL' })
     .refine((value) => !value.endsWith('/'), 'must not end with a slash')
     .optional(),
+  /**
+   * A manager's refund, void or discount above this many birr waits for the owner's approval. 0 means every one,
+   * `off` means none. It becomes santim here.
+   */
+  OWNER_APPROVAL_ABOVE: z
+    .union([
+      z.literal('off').transform(() => null),
+      z.coerce
+        .number()
+        .int()
+        .min(0)
+        .max(1_000_000_000)
+        .transform((birr) => birr * 100),
+    ])
+    .default(5000 * 100),
   /** Cashiers see cost prices, stock values and the profit on a sale only when this is on. */
   CASHIERS_SEE_COSTS: z.stringbool().default(false),
   /** How often the API looks for events to turn into notifications, in milliseconds; 0 turns that off in this process. */

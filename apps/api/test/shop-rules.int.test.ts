@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { COST_FIELDS } from '../src/common/shop-rules.js';
+import { useClock } from '../src/common/time.js';
+import { OutboxDispatcher } from '../src/notifications/outbox.dispatcher.js';
 import { openApiDocument } from '../src/openapi.js';
 import {
   makeCategory,
@@ -166,5 +168,165 @@ describe('the pages of the shop floor', () => {
     await post(team.manager, `/stock-audits/${audit.id}/submit`);
     expect(await ids()).not.toContain(audit.id);
     expect((await get(team.cashier, `/stock-audits/${audit.id}`)).status).toBe(404);
+  });
+});
+
+describe('the owner’s approval', () => {
+  // The limit is 5,000 birr, so 500,000 santim.
+  const NEEDED = { status: 403, code: 'owner-approval-required' };
+  const outcome = (r: { status: number; body: { code?: string } }) => ({
+    status: r.status,
+    code: r.body.code,
+  });
+  const sellFor = (who: Session, id: string, unitPriceMinor: number, quantity = 1) =>
+    post(who, '/sales', {
+      paymentMethod: 'CASH',
+      items: [{ productId: id, quantity, unitPriceMinor }],
+    });
+  const decide = (id: string, what: 'approve' | 'reject', who = team.owner) =>
+    post(who, `/approvals/${id}/${what}`, what === 'reject' ? { note: 'Not this time' } : {});
+  const later = async <T>(hours: number, work: () => Promise<T>): Promise<T> => {
+    const restore = useClock(() => new Date(Date.now() + hours * 3_600_000));
+    try {
+      return await work();
+    } finally {
+      restore();
+    }
+  };
+
+  it('is asked for a discount above the limit, and lets exactly that one through, once', async () => {
+    const p = await product(20, 100_000, 900_000);
+    expect((await sellFor(team.manager, p.id, 400_000)).status).toBe(201); // 5,000 birr less
+    const asked = await sellFor(team.manager, p.id, 399_999);
+    expect(outcome(asked)).toEqual(NEEDED);
+    expect(asked.body.detail).toContain('5,000.00 birr');
+    expect(asked.body.detail).toContain('The owner has been asked');
+    // Nothing was sold.
+    expect((await get(team.manager, `/products/${p.id}`)).body.currentStock).toBe(19);
+
+    const again = await sellFor(team.manager, p.id, 399_999);
+    expect(again.body.approvalId).toBe(asked.body.approvalId);
+    expect(again.body.detail).toContain('asked already');
+
+    expect((await decide(asked.body.approvalId, 'approve', team.manager)).status).toBe(403);
+    expect((await decide(asked.body.approvalId, 'approve')).status).toBe(200);
+    // Not for a colleague, not for a lower price, not for two.
+    const colleague = await makeStaff(ctx, 'manager');
+    expect(outcome(await sellFor(colleague, p.id, 399_999))).toEqual(NEEDED);
+    expect(outcome(await sellFor(team.manager, p.id, 300_000))).toEqual(NEEDED);
+    expect(outcome(await sellFor(team.manager, p.id, 399_999, 2))).toEqual(NEEDED);
+
+    expect((await sellFor(team.manager, p.id, 399_999)).status).toBe(201);
+    expect(outcome(await sellFor(team.manager, p.id, 399_999))).toEqual(NEEDED);
+  });
+
+  it('does not stand in the owner’s own way', async () => {
+    const p = await product(5, 100_000, 900_000);
+    const sale = await sellFor(team.owner, p.id, 1_000);
+    expect(sale.status).toBe(201);
+    const full = (await sellFor(team.cashier, p.id, 900_000)).body;
+    expect((await post(team.owner, `/sales/${full.id}/void`, { reason: 'Mistake' })).status).toBe(
+      200,
+    );
+  });
+
+  it('is asked for a refund that adds up to more than the limit in pieces', async () => {
+    const p = await product(5, 100_000, 300_000);
+    const sale = (
+      await post(team.cashier, '/sales', {
+        paymentMethod: 'CASH',
+        items: [{ productId: p.id, quantity: 3 }],
+      })
+    ).body;
+    const giveBack = () =>
+      post(team.manager, `/sales/${sale.id}/returns`, {
+        reason: 'It does not work',
+        refundMethod: 'CASH',
+        items: [{ saleItemId: sale.items[0].id, quantity: 1, restockable: false }],
+      });
+    expect((await giveBack()).status).toBe(201);
+    const asked = await giveBack();
+    expect(outcome(asked)).toEqual(NEEDED);
+    await decide(asked.body.approvalId, 'approve');
+    expect((await giveBack()).status).toBe(201);
+  });
+
+  it('is asked for a void, and an answer of no is an answer', async () => {
+    const p = await product(5, 100_000, 600_000);
+    const sale = (await sellFor(team.cashier, p.id, 600_000)).body;
+    const undo = () => post(team.manager, `/sales/${sale.id}/void`, { reason: 'Rung up twice' });
+    const asked = await undo();
+    expect(outcome(asked)).toEqual(NEEDED);
+    expect((await decide(asked.body.approvalId, 'reject')).body.status).toBe('REJECTED');
+    expect(outcome(await decide(asked.body.approvalId, 'approve')).status).toBe(409);
+    const second = await undo();
+    expect(outcome(second)).toEqual(NEEDED);
+    expect(second.body.approvalId).not.toBe(asked.body.approvalId);
+    expect((await get(team.manager, `/sales/${sale.id}`)).body.status).toBe('COMPLETED');
+  });
+
+  it('is good for a day', async () => {
+    const p = await product(5, 100_000, 600_000);
+    const sale = (await sellFor(team.cashier, p.id, 600_000)).body;
+    const undo = () => post(team.manager, `/sales/${sale.id}/void`, { reason: 'Rung up twice' });
+    const { approvalId } = (await undo()).body;
+    await decide(approvalId, 'approve');
+    await later(25, async () => {
+      const listed = (await get(team.manager, '/approvals?status=EXPIRED&limit=100')).body.items;
+      expect(listed.map((a: { id: string }) => a.id)).toContain(approvalId);
+      const renewed = await undo();
+      expect(outcome(renewed)).toEqual(NEEDED);
+      expect(renewed.body.approvalId).not.toBe(approvalId);
+    });
+  });
+
+  it('is heard by the owner, and the answer by the person who asked', async () => {
+    const tick = () => ctx.app.get(OutboxDispatcher).tick();
+    const inbox = async (who: Session) =>
+      (await get(who, '/notifications?limit=100')).body.items as { kind: string; body: string }[];
+    const p = await product(5, 100_000, 600_000);
+    const sale = (await sellFor(team.cashier, p.id, 600_000)).body;
+    const manager = await makeStaff(ctx, 'manager');
+    const { approvalId } = (
+      await post(manager, `/sales/${sale.id}/void`, { reason: 'Rung up twice' })
+    ).body;
+    await tick();
+    const news = (await inbox(team.owner)).find(
+      (n) => n.kind === 'APPROVAL_NEEDED' && n.body.includes(sale.number),
+    );
+    expect(news).toMatchObject({ kind: 'APPROVAL_NEEDED' });
+    expect(news!.body).toContain(sale.number);
+    expect(news!.body).toContain('Rung up twice');
+    await decide(approvalId, 'approve');
+    await tick();
+    expect((await inbox(manager)).filter((n) => n.kind === 'APPROVAL_DECIDED')).toHaveLength(1);
+    expect((await inbox(team.manager)).some((n) => n.kind === 'APPROVAL_NEEDED')).toBe(false);
+
+    const own = (await get(manager, '/approvals')).body.items;
+    expect(own).toMatchObject([{ id: approvalId, status: 'APPROVED', amountMinor: 600_000 }]);
+    expect((await get(team.owner, '/approvals')).body.page.total).toBeGreaterThan(1);
+    expect((await get(team.cashier, '/approvals')).status).toBe(403);
+  });
+
+  it('is what the shop sets: another amount, always, or never', async () => {
+    const outcomes: number[] = [];
+    for (const limit of ['100', '0', 'off']) {
+      const own = await startContext({ OWNER_APPROVAL_ABOVE: limit });
+      try {
+        const p = await product(5, 1_000, 9_000_000);
+        const sell = (unitPriceMinor: number) =>
+          post(
+            team.manager,
+            '/sales',
+            { paymentMethod: 'CASH', items: [{ productId: p.id, quantity: 1, unitPriceMinor }] },
+            own,
+          );
+        const less = { '100': [10_000, 10_001], '0': [0, 1], off: [8_000_000, 8_900_000] }[limit]!;
+        for (const by of less) outcomes.push((await sell(9_000_000 - by)).status);
+      } finally {
+        await own.close();
+      }
+    }
+    expect(outcomes).toEqual([201, 403, 201, 403, 201, 201]);
   });
 });

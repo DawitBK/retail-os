@@ -8,6 +8,8 @@ import {
   settlementAccount,
   type JournalLineInput,
 } from '../accounting/ledger.js';
+import { requireOwner } from '../approvals/owner-approval.js';
+import { SHOP_RULES, type ShopRules } from '../common/shop-rules.js';
 import { runOnce, type OnceKey } from '../common/idempotency.js';
 import { recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
@@ -67,7 +69,10 @@ const toDto = (row: ReturnRow, items: ReturnItemRow[]): SaleReturnDto => ({
 
 @Injectable()
 export class ReturnsService {
-  constructor(@Inject(DB) private readonly db: Database) {}
+  constructor(
+    @Inject(DB) private readonly db: Database,
+    @Inject(SHOP_RULES) private readonly rules: ShopRules,
+  ) {}
 
   /**
    * Take goods back from a customer. Revenue is reversed for what is refunded. Goods fit to sell
@@ -121,6 +126,21 @@ export class ReturnsService {
       if (refund <= 0) {
         throw unprocessable('nothing-to-refund', 'These goods carry no refund');
       }
+
+      // Counted with what was refunded on this sale before, so pieces add up to the whole here too.
+      const [before] = await tx
+        .select({ refunded: sql<number>`coalesce(sum(${saleReturns.refundMinor}), 0)::bigint` })
+        .from(saleReturns)
+        .where(eq(saleReturns.saleId, saleId));
+      await requireOwner(tx, this.rules, actor, {
+        kind: 'SALE_RETURN',
+        subjectId: saleId,
+        amountMinor: refund,
+        countsAsMinor: refund + Number(before?.refunded ?? 0),
+        summary: `Refund on sale ${sale.number} for ${prepared.map((p) => `${p.item.quantity} × ${p.line.productName}`).join(', ')}`,
+        reason: input.reason,
+        exactly: prepared.map((p) => [p.line.id, p.item.quantity, p.item.restockable]).sort(),
+      });
 
       // A refund cancels what the customer still owes before any cash goes back.
       const owed = sale.paymentMethod === 'CREDIT' ? sale.totalMinor - sale.amountPaidMinor : 0;

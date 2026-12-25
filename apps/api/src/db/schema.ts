@@ -1031,11 +1031,68 @@ export const outboxEvents = pgTable(
   ],
 );
 
+export const APPROVAL_KINDS = [
+  'SALE_DISCOUNT',
+  'SALE_RETURN',
+  'SALE_VOID',
+  'EXPENSE_VOID',
+] as const;
+export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
+export const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'USED', 'EXPIRED'] as const;
+
+/**
+ * A manager wanted to do something above the shop's limit, and the owner is asked. An approval is a permit for that
+ * one thing: whoever asked does it again, exactly the same, and that uses it up.
+ */
+export const approvals = pgTable(
+  'approvals',
+  {
+    id: id(),
+    kind: text('kind', { enum: APPROVAL_KINDS }).notNull(),
+    subjectId: uuid('subject_id'),
+    /** Of what was asked, without the reason. */
+    requestHash: text('request_hash').notNull(),
+    amountMinor: money('amount_minor').notNull(),
+    summary: text('summary').notNull(),
+    reason: text('reason'),
+    status: text('status', { enum: APPROVAL_STATUSES }).notNull().default('PENDING'),
+    requestedBy: uuid('requested_by')
+      .notNull()
+      .references(() => users.id),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decisionNote: text('decision_note'),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      'approvals_status_valid',
+      sql`${t.status} in ('PENDING', 'APPROVED', 'REJECTED', 'USED', 'EXPIRED')`,
+    ),
+    check(
+      'approvals_separation',
+      sql`${t.decidedBy} is null or ${t.decidedBy} <> ${t.requestedBy}`,
+    ),
+    check(
+      'approvals_decided',
+      sql`(${t.status} = 'PENDING') = (${t.decidedBy} is null) and (${t.status} = 'USED') = (${t.usedAt} is not null)`,
+    ),
+    // Asking again while it waits, or while the answer is still good, is the same question.
+    uniqueIndex('approvals_open_uq')
+      .on(t.requestedBy, t.requestHash)
+      .where(sql`${t.status} in ('PENDING', 'APPROVED')`),
+    index('approvals_status_idx').on(t.status, t.createdAt),
+  ],
+);
+
 export const NOTIFICATION_KINDS = [
   'LOW_STOCK',
   'OUT_OF_STOCK',
   'YEAR_CLOSED',
   'ACCOUNT_LOCKED',
+  'APPROVAL_NEEDED',
+  'APPROVAL_DECIDED',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -1061,7 +1118,7 @@ export const notifications = pgTable(
   (t) => [
     check(
       'notifications_kind_valid',
-      sql`${t.kind} in ('LOW_STOCK', 'OUT_OF_STOCK', 'YEAR_CLOSED', 'ACCOUNT_LOCKED')`,
+      sql`${t.kind} in ('LOW_STOCK', 'OUT_OF_STOCK', 'YEAR_CLOSED', 'ACCOUNT_LOCKED', 'APPROVAL_NEEDED', 'APPROVAL_DECIDED')`,
     ),
     check('notifications_link_local', sql`${t.link} ~ '^/([^/]|$)'`),
     // One per person per event: an event that is handled twice cannot tell anyone twice.

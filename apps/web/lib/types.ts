@@ -183,6 +183,21 @@ export interface Me extends User {
   mustDo: 'change-password' | 'set-up-codes' | null;
 }
 
+export interface Approval {
+  id: string;
+  kind: 'SALE_DISCOUNT' | 'SALE_RETURN' | 'SALE_VOID' | 'EXPENSE_VOID';
+  subjectId: string | null;
+  amountMinor: number;
+  summary: string;
+  reason: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'USED' | 'EXPIRED';
+  requestedBy: { id: string; name: string };
+  createdAt: string;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  goodUntil: string | null;
+}
+
 export interface SecondFactor {
   on: boolean;
   since: string | null;
@@ -203,7 +218,13 @@ export interface Session {
 
 export interface Notification {
   id: string;
-  kind: 'LOW_STOCK' | 'OUT_OF_STOCK' | 'YEAR_CLOSED' | 'ACCOUNT_LOCKED';
+  kind:
+    | 'LOW_STOCK'
+    | 'OUT_OF_STOCK'
+    | 'YEAR_CLOSED'
+    | 'ACCOUNT_LOCKED'
+    | 'APPROVAL_NEEDED'
+    | 'APPROVAL_DECIDED';
   title: string;
   body: string;
   link: string;

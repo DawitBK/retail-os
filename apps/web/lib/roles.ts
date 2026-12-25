@@ -27,6 +27,13 @@ export const NAV: NavItem[] = [
     roles: WATCHERS,
     group: 'Sell',
   },
+  {
+    href: '/approvals',
+    icon: 'approvals',
+    label: 'Approvals',
+    roles: MANAGERS,
+    group: 'Sell',
+  },
   { href: '/till', icon: 'till', label: 'Till', roles: FLOOR, group: 'Sell' },
   {
     href: '/sales',

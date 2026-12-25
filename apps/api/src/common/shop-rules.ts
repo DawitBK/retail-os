@@ -17,10 +17,12 @@ import type { Principal } from './auth.js';
 export interface ShopRules {
   /** Whether cashiers see what goods cost and what a sale earns. */
   cashiersSeeCosts: boolean;
+  /** Above this a manager's refund, void or discount waits for the owner; null means never, 0 means always. */
+  ownerApprovalAboveMinor: number | null;
 }
 
 /** For the commands that borrow the services without anyone signed in, such as the demo data. */
-export const NO_RULES: ShopRules = { cashiersSeeCosts: true };
+export const NO_RULES: ShopRules = { cashiersSeeCosts: true, ownerApprovalAboveMinor: null };
 
 export const SHOP_RULES = 'SHOP_RULES';
 

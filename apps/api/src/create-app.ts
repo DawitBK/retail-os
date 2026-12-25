@@ -34,7 +34,10 @@ export async function createApp(env: Env, options: AppOptions = {}): Promise<INe
       },
       {
         outbox: { pollMs: env.OUTBOX_POLL_MS },
-        rules: { cashiersSeeCosts: env.CASHIERS_SEE_COSTS },
+        rules: {
+          cashiersSeeCosts: env.CASHIERS_SEE_COSTS,
+          ownerApprovalAboveMinor: env.OWNER_APPROVAL_ABOVE,
+        },
       },
     ),
     { logger: env.NODE_ENV === 'test' ? false : ['error', 'warn'] },

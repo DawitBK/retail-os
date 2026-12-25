@@ -10,8 +10,11 @@ import {
   voidJournalEntry,
   type JournalLineInput,
 } from '../accounting/ledger.js';
+import { birr } from '../common/money.js';
 import { recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
+import { requireOwner } from '../approvals/owner-approval.js';
+import { SHOP_RULES, type ShopRules } from '../common/shop-rules.js';
 import { runOnce, type OnceKey } from '../common/idempotency.js';
 import { businessDate, getBusinessTimezone, now } from '../common/time.js';
 import { DB, type Database, type Tx } from '../db/db.module.js';
@@ -88,7 +91,10 @@ async function enqueue(tx: Tx, topic: string, payload: Record<string, unknown>):
 
 @Injectable()
 export class SalesService {
-  constructor(@Inject(DB) private readonly db: Database) {}
+  constructor(
+    @Inject(DB) private readonly db: Database,
+    @Inject(SHOP_RULES) private readonly rules: ShopRules,
+  ) {}
 
   /**
    * Record a sale: price the lines, take the stock, post revenue and cost together, all in one
@@ -164,6 +170,18 @@ export class SalesService {
       if (total <= 0) {
         throw unprocessable('zero-total', 'A sale must have a total above zero');
       }
+      // A lower price is a discount by another name.
+      const givenAway = lines.reduce(
+        (s, l) => s + Math.max(0, l.product.sellingPriceMinor * l.quantity - l.lineTotal),
+        0,
+      );
+      await requireOwner(tx, this.rules, actor, {
+        kind: 'SALE_DISCOUNT',
+        amountMinor: givenAway,
+        summary: `Discount on a new sale of ${lines.map((l) => `${l.quantity} × ${l.product.name}`).join(', ')}, sold for ${birr(total)}`,
+        reason: input.notes,
+        exactly: lines.map((l) => [l.product.id, l.quantity, l.lineTotal]),
+      });
 
       // ---- who pays, and how ----
       const credit = input.paymentMethod === 'CREDIT';
@@ -391,6 +409,13 @@ export class SalesService {
           'A sale with returns cannot be voided; the returns already reversed part of it',
         );
       }
+      await requireOwner(tx, this.rules, actor, {
+        kind: 'SALE_VOID',
+        subjectId: id,
+        amountMinor: sale.totalMinor,
+        summary: `Void sale ${sale.number} of ${items.map((i) => `${i.quantity} × ${i.productName}`).join(', ')}`,
+        reason: input.reason,
+      });
       for (const item of items) {
         await applyMovement(tx, {
           productId: item.productId,
