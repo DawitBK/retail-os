@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Icon } from '@/components/icons';
@@ -99,16 +100,18 @@ export function ShellFrame({
             )}
           </nav>
           <div className="flex items-center gap-3">
-            <div className="hidden text-right leading-tight sm:block">
-              <div className="text-sm font-medium">{name}</div>
-              <div className="text-xs text-muted capitalize">{role}</div>
-            </div>
-            <span
-              aria-hidden="true"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-brand/10 text-xs font-semibold text-brand"
-            >
-              {initials}
-            </span>
+            <Link href="/account" className="flex items-center gap-3" aria-label="Your account">
+              <span className="hidden text-right leading-tight sm:block">
+                <span className="block text-sm font-medium">{name}</span>
+                <span className="block text-xs text-muted capitalize">{role}</span>
+              </span>
+              <span
+                aria-hidden="true"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-brand/10 text-xs font-semibold text-brand"
+              >
+                {initials}
+              </span>
+            </Link>
             {signOut}
           </div>
         </header>

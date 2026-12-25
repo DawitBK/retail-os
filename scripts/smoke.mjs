@@ -210,6 +210,10 @@ async function main() {
   const anon = browser({});
   const login = await anon.get('/login');
   check('the sign-in page is public', login.status === 200 && login.text.includes('Sign in'));
+  check(
+    'every page forbids framing and foreign base addresses',
+    /frame-ancestors 'none'/.test(login.res.headers.get('content-security-policy') ?? ''),
+  );
   const guarded = await anon.get('/till');
   check(
     'a page without a session redirects to sign-in',
@@ -331,6 +335,7 @@ async function main() {
     '/accounting/journal',
     '/accounting/expenses',
     '/products/setup',
+    '/account',
   ]) {
     const r = await o.get(p);
     check(`page ${p} renders for the owner`, r.status === 200, `${r.status}`);

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
+import { safeNext } from '@/lib/safe-path';
 import { SSO_COOKIE, appOrigin, ssoConfig } from '@/lib/sso';
 
 export const dynamic = 'force-dynamic';
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
       state,
       nonce,
       verifier,
-      next: next?.startsWith('/') && !next.startsWith('//') ? next : '/',
+      next: safeNext(next),
     }),
     {
       httpOnly: true,
