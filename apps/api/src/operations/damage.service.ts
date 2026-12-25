@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { conflict, notFound, ProblemException, toPage, unprocessable } from '@retail/kit';
 import { and, asc, count, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { ACCOUNT, postJournalEntry } from '../accounting/ledger.js';
+import { runOnce, type OnceKey } from '../common/idempotency.js';
 import { recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
 import { businessDate, now } from '../common/time.js';
@@ -38,8 +39,8 @@ export class DamageService {
   constructor(@Inject(DB) private readonly db: Database) {}
 
   /** Anyone on the floor can report damaged goods. Nothing changes in stock or in the books until it is approved. */
-  async report(actor: Principal, input: CreateDamage): Promise<DamageDto> {
-    return this.db.transaction(async (tx) => {
+  async report(actor: Principal, input: CreateDamage, once?: OnceKey): Promise<DamageDto> {
+    return runOnce(this.db, once, async (tx) => {
       const [product] = await tx
         .select({ id: products.id, stock: products.currentStock })
         .from(products)
@@ -103,8 +104,13 @@ export class DamageService {
    * Sign a loss off: the goods leave stock at their cost and the loss is booked (damage or
    * write-off). The person who reported it cannot approve it; the database enforces that too.
    */
-  async approve(actor: Principal, id: string, input: DecideDamage): Promise<DamageDto> {
-    return this.db.transaction(async (tx) => {
+  async approve(
+    actor: Principal,
+    id: string,
+    input: DecideDamage,
+    once?: OnceKey,
+  ): Promise<DamageDto> {
+    return runOnce(this.db, once, async (tx) => {
       const record = await this.lockPending(tx, id, actor);
       const moved = await applyMovement(tx, {
         productId: record.productId,
@@ -162,8 +168,13 @@ export class DamageService {
     });
   }
 
-  async reject(actor: Principal, id: string, input: RejectDamage): Promise<DamageDto> {
-    return this.db.transaction(async (tx) => {
+  async reject(
+    actor: Principal,
+    id: string,
+    input: RejectDamage,
+    once?: OnceKey,
+  ): Promise<DamageDto> {
+    return runOnce(this.db, once, async (tx) => {
       const record = await this.lockPending(tx, id, actor);
       const [row] = await tx
         .update(damageRecords)

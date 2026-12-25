@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ProblemException } from '@retail/kit';
 import { isNull, sql } from 'drizzle-orm';
 import { ACCOUNT, postJournalEntry } from '../accounting/ledger.js';
+import { runOnce, type OnceKey } from '../common/idempotency.js';
 import { recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
 import { businessDate } from '../common/time.js';
@@ -167,9 +168,13 @@ export class ImportService {
    * booked as owner's capital, the same entry the opening balances use, so the shelf and the
    * inventory account stay equal.
    */
-  async importInventory(actor: Principal, input: ImportInventory): Promise<ImportReport> {
+  async importInventory(
+    actor: Principal,
+    input: ImportInventory,
+    once?: OnceKey,
+  ): Promise<ImportReport> {
     const { lines, problems } = this.parse(input.content);
-    return this.db.transaction(async (tx) => {
+    return runOnce(this.db, once, async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('retail:import'))`);
       const existing = await tx
         .select({ sku: products.sku, barcode: products.barcode })

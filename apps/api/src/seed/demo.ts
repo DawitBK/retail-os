@@ -837,28 +837,32 @@ export async function seedDemo(
           };
         }
         try {
-          const out = await sales.create(
-            seller,
-            {
-              ...(customer ? { customerId: customer.id } : {}),
-              paymentMethod,
-              ...(amountPaidMinor !== undefined ? { amountPaidMinor } : {}),
-              notes: DEMO_NOTE,
-              items: picked.map((l) => ({
-                productId: l.p.id,
-                quantity: l.qty,
-                ...(discountedLine && discountedLine.productId === l.p.id
-                  ? { discountMinor: discountedLine.discountMinor }
-                  : {}),
-              })),
-            },
-            `demo-sale-${day}-${s}`,
-          );
-          if (!out.replayed) {
+          const input = {
+            ...(customer ? { customerId: customer.id } : {}),
+            paymentMethod,
+            ...(amountPaidMinor !== undefined ? { amountPaidMinor } : {}),
+            notes: DEMO_NOTE,
+            items: picked.map((l) => ({
+              productId: l.p.id,
+              quantity: l.qty,
+              ...(discountedLine && discountedLine.productId === l.p.id
+                ? { discountMinor: discountedLine.discountMinor }
+                : {}),
+            })),
+          };
+          let again = false;
+          const sale = await sales.create(seller, input, {
+            userId: seller.userId,
+            key: `demo-sale-${day}-${s}`,
+            request: JSON.stringify(input),
+            status: 201,
+            replayed: () => (again = true),
+          });
+          if (!again) {
             counts['sales']!++;
             for (const l of picked) stock.set(l.p.id, (stock.get(l.p.id) ?? 0) - l.qty);
           }
-          todaysSaleIds.push(out.body.id);
+          todaysSaleIds.push(sale.id);
         } catch (e) {
           if (!isRefusal(e)) throw e;
           counts['skipped']!++;

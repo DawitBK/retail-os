@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
 import { ZodValidationPipe } from '@retail/kit';
+import { Once, type OnceKey } from '../common/idempotency.js';
 import { CurrentUser, Roles, type Principal } from '../common/auth.js';
 import {
   createPurchaseSchema,
@@ -28,8 +29,9 @@ export class PurchasesController {
   create(
     @CurrentUser() actor: Principal,
     @Body(new ZodValidationPipe(createPurchaseSchema)) body: CreatePurchase,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.purchases.create(actor, body);
+    return this.purchases.create(actor, body, once);
   }
 
   @Roles(...PAYERS)
@@ -51,15 +53,20 @@ export class PurchasesController {
     @CurrentUser() actor: Principal,
     @Param(idParams) p: { id: string },
     @Body(new ZodValidationPipe(receivePurchaseSchema)) body: ReceivePurchase,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.purchases.receive(actor, p.id, body);
+    return this.purchases.receive(actor, p.id, body, once);
   }
 
   @Roles(...MANAGERS)
   @Post(':id/cancel')
   @HttpCode(200)
-  cancel(@CurrentUser() actor: Principal, @Param(idParams) p: { id: string }) {
-    return this.purchases.cancel(actor, p.id);
+  cancel(
+    @CurrentUser() actor: Principal,
+    @Param(idParams) p: { id: string },
+    @Once() once: OnceKey | undefined,
+  ) {
+    return this.purchases.cancel(actor, p.id, once);
   }
 
   @Roles(...PAYERS)
@@ -68,7 +75,8 @@ export class PurchasesController {
     @CurrentUser() actor: Principal,
     @Param(idParams) p: { id: string },
     @Body(new ZodValidationPipe(createSupplierPaymentSchema)) body: CreateSupplierPayment,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.purchases.pay(actor, p.id, body);
+    return this.purchases.pay(actor, p.id, body, once);
   }
 }

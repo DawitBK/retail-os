@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
 import { ZodValidationPipe } from '@retail/kit';
+import { Once, type OnceKey } from '../common/idempotency.js';
 import { CurrentUser, Roles, STAFF, type Principal } from '../common/auth.js';
 import { AuditsService } from './audits.service.js';
 import { DamageService } from './damage.service.js';
@@ -50,8 +51,9 @@ export class OperationsController {
     @CurrentUser() actor: Principal,
     @Param(idParams) p: { id: string },
     @Body(new ZodValidationPipe(createReturnSchema)) body: CreateReturn,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.returns.create(actor, p.id, body);
+    return this.returns.create(actor, p.id, body, once);
   }
 
   @Roles(...WATCHERS)
@@ -67,8 +69,9 @@ export class OperationsController {
   report(
     @CurrentUser() actor: Principal,
     @Body(new ZodValidationPipe(createDamageSchema)) body: CreateDamage,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.damage.report(actor, body);
+    return this.damage.report(actor, body, once);
   }
 
   @Roles(...WATCHERS)
@@ -90,8 +93,9 @@ export class OperationsController {
     @CurrentUser() actor: Principal,
     @Param(idParams) p: { id: string },
     @Body(new ZodValidationPipe(decideDamageSchema)) body: DecideDamage,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.damage.approve(actor, p.id, body);
+    return this.damage.approve(actor, p.id, body, once);
   }
 
   @Roles(...MANAGERS)
@@ -101,8 +105,9 @@ export class OperationsController {
     @CurrentUser() actor: Principal,
     @Param(idParams) p: { id: string },
     @Body(new ZodValidationPipe(rejectDamageSchema)) body: RejectDamage,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.damage.reject(actor, p.id, body);
+    return this.damage.reject(actor, p.id, body, once);
   }
 
   // ---- stock audits ----
@@ -112,8 +117,9 @@ export class OperationsController {
   startAudit(
     @CurrentUser() actor: Principal,
     @Body(new ZodValidationPipe(createAuditSchema)) body: CreateAudit,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.audits.start(actor, body);
+    return this.audits.start(actor, body, once);
   }
 
   @Roles(...WATCHERS)
@@ -135,29 +141,42 @@ export class OperationsController {
     @CurrentUser() actor: Principal,
     @Param(idParams) p: { id: string },
     @Body(new ZodValidationPipe(submitCountsSchema)) body: SubmitCounts,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.audits.count(actor, p.id, body);
+    return this.audits.count(actor, p.id, body, once);
   }
 
   @Roles(...MANAGERS)
   @Post('stock-audits/:id/submit')
   @HttpCode(200)
-  submitAudit(@CurrentUser() actor: Principal, @Param(idParams) p: { id: string }) {
-    return this.audits.submit(actor, p.id);
+  submitAudit(
+    @CurrentUser() actor: Principal,
+    @Param(idParams) p: { id: string },
+    @Once() once: OnceKey | undefined,
+  ) {
+    return this.audits.submit(actor, p.id, once);
   }
 
   @Roles(...MANAGERS)
   @Post('stock-audits/:id/approve')
   @HttpCode(200)
-  approveAudit(@CurrentUser() actor: Principal, @Param(idParams) p: { id: string }) {
-    return this.audits.approve(actor, p.id);
+  approveAudit(
+    @CurrentUser() actor: Principal,
+    @Param(idParams) p: { id: string },
+    @Once() once: OnceKey | undefined,
+  ) {
+    return this.audits.approve(actor, p.id, once);
   }
 
   @Roles(...MANAGERS)
   @Post('stock-audits/:id/cancel')
   @HttpCode(200)
-  cancelAudit(@CurrentUser() actor: Principal, @Param(idParams) p: { id: string }) {
-    return this.audits.cancel(actor, p.id);
+  cancelAudit(
+    @CurrentUser() actor: Principal,
+    @Param(idParams) p: { id: string },
+    @Once() once: OnceKey | undefined,
+  ) {
+    return this.audits.cancel(actor, p.id, once);
   }
 
   // ---- alerts and dashboard ----

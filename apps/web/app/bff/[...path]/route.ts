@@ -24,14 +24,20 @@ async function forward(request: NextRequest, ctx: { params: Promise<{ path: stri
   if (idem) headers['idempotency-key'] = idem;
 
   const hasBody = request.method !== 'GET' && request.method !== 'DELETE';
-  const upstream = await fetchWithRetry(`${API_URL}/api/v1/${path}${request.nextUrl.search}`, {
-    method: request.method,
-    headers,
-    body: hasBody ? await request.text() : undefined,
-    cache: 'no-store',
-  });
-
-  const body = upstream.status === 204 ? null : await upstream.text();
+  let upstream: Response;
+  let body: string | null;
+  try {
+    upstream = await fetchWithRetry(`${API_URL}/api/v1/${path}${request.nextUrl.search}`, {
+      method: request.method,
+      headers,
+      body: hasBody ? await request.text() : undefined,
+      cache: 'no-store',
+    });
+    body = upstream.status === 204 ? null : await upstream.text();
+  } catch {
+    // Too slow, or the connection broke: what the API did with it is not known.
+    return NextResponse.json({ title: 'The server did not answer', status: 504 }, { status: 504 });
+  }
   return new NextResponse(body, {
     status: upstream.status,
     headers: {

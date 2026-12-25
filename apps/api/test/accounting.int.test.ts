@@ -49,8 +49,17 @@ describe('opening the books', () => {
       .http()
       .post('/api/v1/opening-balances')
       .set(team.owner.auth)
+      .set('Idempotency-Key', 'opening')
       .send(body);
     expect(opened.status).toBe(201);
+    // Sent again because the answer was lost: the same answer, not "already open".
+    const repeated = await ctx
+      .http()
+      .post('/api/v1/opening-balances')
+      .set(team.owner.auth)
+      .set('Idempotency-Key', 'opening')
+      .send(body);
+    expect([repeated.status, repeated.body]).toEqual([201, opened.body]);
     expect(opened.body).toMatchObject({
       cashMinor: 8_500_000,
       bankMinor: 12_000_000,

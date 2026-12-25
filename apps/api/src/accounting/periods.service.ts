@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { conflict, unprocessable } from '@retail/kit';
 import { desc, eq, lte, sql } from 'drizzle-orm';
+import { runOnce, type OnceKey } from '../common/idempotency.js';
 import { recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
 import { businessDate } from '../common/time.js';
@@ -46,7 +47,7 @@ export class PeriodsService {
    * balance up to 31 December into retained earnings, and the books are locked through that date.
    * Years close in order, a year must have ended, and a close can never be undone.
    */
-  async closeYear(actor: Principal, input: CloseYear): Promise<PeriodCloseDto> {
+  async closeYear(actor: Principal, input: CloseYear, once?: OnceKey): Promise<PeriodCloseDto> {
     const through = `${input.year}-12-31`;
     if (through >= businessDate()) {
       throw unprocessable(
@@ -55,7 +56,7 @@ export class PeriodsService {
         `Close ${input.year} after 31 December`,
       );
     }
-    return this.db.transaction(async (tx) => {
+    return runOnce(this.db, once, async (tx) => {
       // One close at a time: two owners pressing the button cannot both succeed.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('period-close'))`);
       const [last] = await tx

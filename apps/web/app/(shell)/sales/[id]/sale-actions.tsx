@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { Field, Modal, ReasonButton, useMutation } from '@/components/form';
 import { Notice } from '@/components/ui';
-import { newIdempotencyKey } from '@/lib/client-api';
 import { formatMoney, label, parseMoney } from '@/lib/format';
 import { MANAGERS, FLOOR, can } from '@/lib/roles';
 import type { Role, Sale, SettlementMethod } from '@/lib/types';
@@ -51,14 +50,10 @@ function TakePayment({ sale }: { sale: Sale }) {
           onSubmit={async (e) => {
             e.preventDefault();
             if (minor === null || minor <= 0) return;
-            const r = await m.run(
-              'POST',
-              `/sales/${sale.id}/payments`,
-              { amountMinor: minor, method },
-              {
-                headers: { 'idempotency-key': newIdempotencyKey() },
-              },
-            );
+            const r = await m.run('POST', `/sales/${sale.id}/payments`, {
+              amountMinor: minor,
+              method,
+            });
             if (r.ok) setOpen(false);
           }}
         >

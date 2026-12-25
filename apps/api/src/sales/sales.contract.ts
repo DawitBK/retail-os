@@ -4,15 +4,6 @@ import { PAYMENT_METHODS, SALE_STATUSES, SETTLEMENT_METHODS } from '../db/schema
 
 export const idParamsSchema = z.object({ id: z.uuid() });
 
-export const idempotencyHeaderSchema = z.object({
-  'idempotency-key': z
-    .string()
-    .min(1)
-    .max(128)
-    .optional()
-    .describe('Replays the stored response when the same key is sent again'),
-});
-
 const minor = z.number().int().min(0).max(1_000_000_000_00);
 
 export const saleItemSchema = z.object({

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { conflict, notFound, ProblemException, toPage, unprocessable } from '@retail/kit';
 import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { ACCOUNT, postJournalEntry, type JournalLineInput } from '../accounting/ledger.js';
+import { runOnce, type OnceKey } from '../common/idempotency.js';
 import { recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
 import { businessDate, now } from '../common/time.js';
@@ -28,8 +29,8 @@ export class AuditsService {
   constructor(@Inject(DB) private readonly db: Database) {}
 
   /** Start a count of a set of products. */
-  async start(actor: Principal, input: CreateAudit): Promise<AuditDto> {
-    return this.db.transaction(async (tx) => {
+  async start(actor: Principal, input: CreateAudit, once?: OnceKey): Promise<AuditDto> {
+    return runOnce(this.db, once, async (tx) => {
       const ids = [...new Set(input.productIds)];
       const found = await tx
         .select({ id: products.id })
@@ -65,8 +66,13 @@ export class AuditsService {
    * Record what was physically counted. Each count remembers what the system said at that moment
    * (read under a row lock), so the variance is exact even if sales go on during the count.
    */
-  async count(actor: Principal, id: string, input: SubmitCounts): Promise<AuditDto> {
-    return this.db.transaction(async (tx) => {
+  async count(
+    actor: Principal,
+    id: string,
+    input: SubmitCounts,
+    once?: OnceKey,
+  ): Promise<AuditDto> {
+    return runOnce(this.db, once, async (tx) => {
       const audit = await this.lock(tx, id);
       if (audit.status !== 'IN_PROGRESS') {
         throw conflict('audit-not-counting', 'This count is no longer open', audit.status);
@@ -103,8 +109,8 @@ export class AuditsService {
     });
   }
 
-  async submit(actor: Principal, id: string): Promise<AuditDto> {
-    return this.db.transaction(async (tx) => {
+  async submit(actor: Principal, id: string, once?: OnceKey): Promise<AuditDto> {
+    return runOnce(this.db, once, async (tx) => {
       const audit = await this.lock(tx, id);
       if (audit.status !== 'IN_PROGRESS') {
         throw conflict('audit-not-counting', 'This count is no longer open', audit.status);
@@ -145,8 +151,8 @@ export class AuditsService {
    * in one entry against shrinkage. The adjustment is the counted variance, not "set to physical",
    * so sales made since the count are not undone. The starter cannot approve their own count.
    */
-  async approve(actor: Principal, id: string): Promise<AuditDto> {
-    return this.db.transaction(async (tx) => {
+  async approve(actor: Principal, id: string, once?: OnceKey): Promise<AuditDto> {
+    return runOnce(this.db, once, async (tx) => {
       const audit = await this.lock(tx, id);
       if (audit.status !== 'PENDING_APPROVAL') {
         throw conflict('audit-not-pending', 'Only a submitted count can be approved', audit.status);
@@ -248,8 +254,8 @@ export class AuditsService {
     });
   }
 
-  async cancel(actor: Principal, id: string): Promise<AuditDto> {
-    return this.db.transaction(async (tx) => {
+  async cancel(actor: Principal, id: string, once?: OnceKey): Promise<AuditDto> {
+    return runOnce(this.db, once, async (tx) => {
       const audit = await this.lock(tx, id);
       if (audit.status === 'APPROVED' || audit.status === 'CANCELLED') {
         throw conflict('audit-closed', 'This count is already closed', audit.status);

@@ -1,22 +1,10 @@
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  Inject,
-  Param,
-  Post,
-  Query,
-  Req,
-  Res,
-} from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
 import { ZodValidationPipe } from '@retail/kit';
-import type { Response } from 'express';
+import { Once, type OnceKey } from '../common/idempotency.js';
 import { CurrentUser, Roles, STAFF, type Principal } from '../common/auth.js';
 import {
   createReceiptSchema,
   createSaleSchema,
-  idempotencyHeaderSchema,
   idParamsSchema,
   listSalesQuerySchema,
   voidSaleSchema,
@@ -37,17 +25,12 @@ export class SalesController {
 
   @Roles(...TILL)
   @Post()
-  async create(
+  create(
     @CurrentUser() actor: Principal,
-    @Req() req: { headers: unknown },
     @Body(new ZodValidationPipe(createSaleSchema)) body: CreateSale,
-    @Res({ passthrough: true }) res: Response,
+    @Once() once: OnceKey | undefined,
   ) {
-    const headers = idempotencyHeaderSchema.parse(req.headers);
-    const result = await this.sales.create(actor, body, headers['idempotency-key']);
-    res.status(result.status);
-    if (result.replayed) res.setHeader('Idempotent-Replay', 'true');
-    return result.body;
+    return this.sales.create(actor, body, once);
   }
 
   /** Cashiers see their own sales; everyone else sees all of them. The accountant reads, never sells. */
@@ -73,8 +56,9 @@ export class SalesController {
     @CurrentUser() actor: Principal,
     @Param(idParams) p: { id: string },
     @Body(new ZodValidationPipe(voidSaleSchema)) body: VoidSale,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.sales.void(actor, p.id, body);
+    return this.sales.void(actor, p.id, body, once);
   }
 
   @Roles(...TILL)
@@ -83,7 +67,8 @@ export class SalesController {
     @CurrentUser() actor: Principal,
     @Param(idParams) p: { id: string },
     @Body(new ZodValidationPipe(createReceiptSchema)) body: CreateReceipt,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.sales.receivePayment(actor, p.id, body);
+    return this.sales.receivePayment(actor, p.id, body, once);
   }
 }
