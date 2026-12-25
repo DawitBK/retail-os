@@ -276,12 +276,18 @@ export class AuditsService {
     });
   }
 
-  async get(id: string): Promise<AuditDto> {
-    return this.read(this.db, id);
+  /** A cashier helps to count, so finds the counts that are going on; the results are for the office. */
+  async get(viewer: Principal, id: string): Promise<AuditDto> {
+    const audit = await this.read(this.db, id);
+    if (viewer.role === 'cashier' && audit.status !== 'IN_PROGRESS') {
+      throw notFound(`Stock count ${id} does not exist`);
+    }
+    return audit;
   }
 
-  async list(query: ListAuditsQuery) {
+  async list(viewer: Principal, query: ListAuditsQuery) {
     const where: SQL[] = [];
+    if (viewer.role === 'cashier') where.push(eq(stockAudits.status, 'IN_PROGRESS'));
     if (query.status) where.push(eq(stockAudits.status, query.status));
     const [rows, totals] = await Promise.all([
       this.db

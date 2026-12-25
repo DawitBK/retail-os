@@ -84,14 +84,24 @@ export const productSchema = z.object({
   sellingPriceMinor: z.number().int().min(0),
   minSellingPriceMinor: z.number().int().min(0).nullable(),
   currentStock: z.number().int().min(0),
-  stockValueMinor: z.number().int().min(0).describe('What the units on hand cost in total'),
+  stockValueMinor: z
+    .number()
+    .int()
+    .min(0)
+    .nullable()
+    .describe('What the units on hand cost in total. Empty for a cashier'),
   wacMinor: z
     .number()
     .int()
     .min(0)
     .nullable()
-    .describe('Weighted average cost per unit (stock value / stock), null when none on hand'),
-  negativeMargin: z.boolean().describe('Selling for less than it costs'),
+    .describe(
+      'Weighted average cost per unit (stock value / stock), null when none on hand, and for a cashier',
+    ),
+  negativeMargin: z
+    .boolean()
+    .nullable()
+    .describe('Selling for less than it costs. Empty for a cashier'),
   reorderPoint: z.number().int().min(0),
   reorderQty: z.number().int().min(0),
   status: z.enum(PRODUCT_STATUSES),
@@ -165,7 +175,7 @@ export const listProductsQuerySchema = paginationQuerySchema.extend({
   brandId: z.uuid().optional(),
   status: z.enum(PRODUCT_STATUSES).optional(),
   lowStock: flag.describe('Only products at or below their reorder point'),
-  negativeMargin: flag.describe('Only products selling for less than they cost'),
+  negativeMargin: flag.describe('Only products selling for less than they cost. Not for a cashier'),
   sort: sortQuerySchema(PRODUCT_SORT_FIELDS, [{ field: 'name', direction: 'asc' }]),
 });
 export type ListProductsQuery = z.output<typeof listProductsQuerySchema>;

@@ -55,9 +55,10 @@ export interface Product {
   sellingPriceMinor: number;
   minSellingPriceMinor: number | null;
   currentStock: number;
-  stockValueMinor: number;
+  /** The three about cost are empty for a cashier. */
+  stockValueMinor: number | null;
   wacMinor: number | null;
-  negativeMargin: boolean;
+  negativeMargin: boolean | null;
   reorderPoint: number;
   reorderQty: number;
   status: 'ACTIVE' | 'DISCONTINUED';
@@ -125,8 +126,9 @@ export interface Sale {
   subtotalMinor: number;
   discountMinor: number;
   totalMinor: number;
-  cogsMinor: number;
-  grossProfitMinor: number;
+  /** Both empty for a cashier. */
+  cogsMinor: number | null;
+  grossProfitMinor: number | null;
   paymentMethod: PaymentMethod;
   amountPaidMinor: number;
   changeGivenMinor: number;
@@ -175,6 +177,8 @@ export interface Alert {
 
 /** The signed-in person, with what they have to do before the rest of the application opens. */
 export interface Me extends User {
+  /** Whether cost prices and profit are filled in for this person. */
+  seesCosts: boolean;
   mustDo: 'change-password' | 'set-up-codes' | null;
 }
 

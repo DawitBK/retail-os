@@ -898,17 +898,17 @@ export function openApiDocument(): Record<string, unknown> {
       ok: created(ops.damageSchema),
     },
     {
-      access: 'bookkeepers',
+      access: 'staff',
       method: 'get',
       path: '/damage',
       id: 'listDamage',
-      summary: 'List damage reports',
+      summary: 'List damage reports (cashiers see their own)',
       tag: 'damage',
       query: ops.listDamageQuerySchema,
       ok: ok(ops.damagePageSchema),
     },
     {
-      access: 'bookkeepers',
+      access: 'staff',
       method: 'get',
       path: '/damage/{id}',
       id: 'getDamage',
@@ -954,7 +954,7 @@ export function openApiDocument(): Record<string, unknown> {
       ok: created(ops.auditSchema),
     },
     {
-      access: 'bookkeepers',
+      access: 'staff',
       method: 'get',
       path: '/stock-audits',
       id: 'listStockAudits',
@@ -964,7 +964,7 @@ export function openApiDocument(): Record<string, unknown> {
       ok: ok(ops.auditPageSchema),
     },
     {
-      access: 'bookkeepers',
+      access: 'staff',
       method: 'get',
       path: '/stock-audits/{id}',
       id: 'getStockAudit',

@@ -74,8 +74,10 @@ export class DamageService {
     });
   }
 
-  async list(query: ListDamageQuery) {
+  /** A cashier finds their own reports; everyone else finds all of them. */
+  async list(viewer: Principal, query: ListDamageQuery) {
     const where: SQL[] = [];
+    if (viewer.role === 'cashier') where.push(eq(damageRecords.reportedBy, viewer.userId));
     if (query.status) where.push(eq(damageRecords.status, query.status));
     if (query.productId) where.push(eq(damageRecords.productId, query.productId));
     const [rows, totals] = await Promise.all([
@@ -94,9 +96,11 @@ export class DamageService {
     return toPage(rows.map(toDto), totals[0]?.total ?? 0, query);
   }
 
-  async get(id: string): Promise<DamageDto> {
+  async get(viewer: Principal, id: string): Promise<DamageDto> {
     const [row] = await this.db.select().from(damageRecords).where(eq(damageRecords.id, id));
-    if (!row) throw notFound(`Damage record ${id} does not exist`);
+    if (!row || (viewer.role === 'cashier' && row.reportedBy !== viewer.userId)) {
+      throw notFound(`Damage record ${id} does not exist`);
+    }
     return toDto(row);
   }
 

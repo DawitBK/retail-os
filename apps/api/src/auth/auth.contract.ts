@@ -32,6 +32,7 @@ export const meSchema = userSchema.extend({
     .enum(['change-password', 'set-up-codes'])
     .nullable()
     .describe('What has to be done before any other route answers'),
+  seesCosts: z.boolean().describe('Whether cost prices and profit are filled in for this person'),
 });
 export type MeDto = z.output<typeof meSchema>;
 

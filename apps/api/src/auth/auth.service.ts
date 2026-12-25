@@ -50,6 +50,7 @@ import type {
   UpdateStaff,
   UserDto,
 } from './auth.contract.js';
+import { seesCosts, SHOP_RULES, type ShopRules } from '../common/shop-rules.js';
 import { now } from '../common/time.js';
 import { SecondFactorService } from './second-factor.service.js';
 import { weakness } from './weak-password.js';
@@ -133,6 +134,7 @@ export class AuthService {
     @Inject(TokenService) private readonly tokens: TokenService,
     @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
     @Inject(SecondFactorService) private readonly secondFactor: SecondFactorService,
+    @Inject(SHOP_RULES) private readonly rules: ShopRules,
   ) {}
 
   async login(input: Login): Promise<TokenPair | Challenge> {
@@ -518,7 +520,11 @@ export class AuthService {
       .from(users)
       .where(and(eq(users.id, principal.userId), isNull(users.deletedAt)));
     if (!row || !row.active) throw unauthorized('The account no longer exists');
-    return { ...toUserDto(row), mustDo: principal.mustDo ?? null };
+    return {
+      ...toUserDto(row),
+      mustDo: principal.mustDo ?? null,
+      seesCosts: seesCosts(this.rules, row.role),
+    };
   }
 
   /** Change your own password; every session (refresh token) is revoked so a stolen one dies. */

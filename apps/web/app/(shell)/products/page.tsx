@@ -3,7 +3,7 @@ import { Badge, Empty, PageHeader, Pager, Table, num } from '@/components/ui';
 import { formatMoney } from '@/lib/format';
 import { MANAGERS, can } from '@/lib/roles';
 import { api, qs } from '@/lib/server-api';
-import type { Brand, Category, Page, Product, User } from '@/lib/types';
+import type { Brand, Category, Page, Product, Me } from '@/lib/types';
 import { NewProduct } from './product-form';
 
 export const metadata = { title: 'Products' };
@@ -19,7 +19,7 @@ type Search = {
 
 export default async function ProductsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
-  const me = await api<User>('/me');
+  const me = await api<Me>('/me');
   const [data, categories, brands] = await Promise.all([
     api<Page<Product>>(
       `/products${qs({
@@ -36,7 +36,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     api<Page<Brand>>('/brands?limit=100'),
   ]);
   const manager = can(me.role, MANAGERS);
-  const showCost = can(me.role, ['owner', 'manager', 'accountant']);
+  const showCost = me.seesCosts;
   const head = ['Product', 'SKU', '>Price', ...(showCost ? ['>Avg cost'] : []), '>Stock', 'Flags'];
 
   return (
@@ -85,15 +85,17 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           />{' '}
           Low stock
         </label>
-        <label className="flex items-center gap-2 pb-2 text-sm">
-          <input
-            type="checkbox"
-            name="negativeMargin"
-            value="true"
-            defaultChecked={sp.negativeMargin === 'true'}
-          />{' '}
-          Below cost
-        </label>
+        {showCost ? (
+          <label className="flex items-center gap-2 pb-2 text-sm">
+            <input
+              type="checkbox"
+              name="negativeMargin"
+              value="true"
+              defaultChecked={sp.negativeMargin === 'true'}
+            />{' '}
+            Below cost
+          </label>
+        ) : null}
         <button className="btn btn-primary">Filter</button>
       </form>
 

@@ -395,6 +395,15 @@ async function main() {
     cHome.status === 307 && cHome.location?.endsWith('/till'),
     `${cHome.status} ${cHome.location}`,
   );
+  for (const page of ['/damage', '/stock-audits']) {
+    const r = await c.get(page);
+    check(`a cashier can open ${page}`, r.status === 200, `${r.status}`);
+  }
+  const cSales = await c.bff('GET', '/sales');
+  check(
+    'a cashier is not told what a sale earned',
+    cSales.status === 200 && cSales.json.items.every((s) => s.grossProfitMinor === null),
+  );
   const cAccount = await c.get('/account');
   check(
     'the account page lists where the cashier is signed in',

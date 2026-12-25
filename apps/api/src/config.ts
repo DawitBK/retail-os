@@ -35,6 +35,8 @@ export const envSchema = baseEnvSchema.extend({
     .url({ protocol: /^https?$/, error: 'must be an absolute http or https URL' })
     .refine((value) => !value.endsWith('/'), 'must not end with a slash')
     .optional(),
+  /** Cashiers see cost prices, stock values and the profit on a sale only when this is on. */
+  CASHIERS_SEE_COSTS: z.stringbool().default(false),
   /** How often the API looks for events to turn into notifications, in milliseconds; 0 turns that off in this process. */
   OUTBOX_POLL_MS: z.coerce
     .number()
