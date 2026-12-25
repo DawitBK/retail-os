@@ -107,6 +107,7 @@ async function startApi(database) {
       PORT: String(API_PORT),
       NODE_ENV: 'production',
       LOG_LEVEL: 'warn',
+      OUTBOX_POLL_MS: '250',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -380,6 +381,12 @@ async function main() {
     const before = await signIn();
     const { sell, product } = await trade(before.accessToken);
     check('sales, purchases, returns, a void and a closed year are in the books', true);
+    let told = 0;
+    for (let i = 0; i < 40 && told === 0; i += 1) {
+      await new Promise((r) => setTimeout(r, 250));
+      told = (await call(before.accessToken, 'GET', '/notifications/unread-count')).json?.count;
+    }
+    check("the application's role can also send the notifications", told > 0);
 
     say('\n2. Back up while the till is selling');
     let selling = true;
