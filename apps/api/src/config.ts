@@ -18,6 +18,11 @@ export const envSchema = baseEnvSchema.extend({
     .int()
     .min(3600)
     .default(60 * 60 * 24 * 14),
+  /**
+   * Owners and managers who sign in with a password must also use one-time codes: they set them up before
+   * anything else opens. Off, each person may still turn them on. Single sign-on is left to its provider.
+   */
+  REQUIRE_SECOND_FACTOR: z.stringbool().default(false),
   /** Single sign-on: set all three, or none. */
   OIDC_ISSUER: z.url().optional(),
   OIDC_CLIENT_ID: z.string().min(1).optional(),

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { codeFor, stepAt } from '../src/auth/totp.js';
 import { OutboxDispatcher } from '../src/notifications/outbox.dispatcher.js';
-import { makeStaff, PASSWORD, startContext, type TestContext } from './helpers.js';
+import { fromBase32, makeStaff, PASSWORD, startContext, type TestContext } from './helpers.js';
 
 // Rate limiting is off under tests unless asked for; this file asks, and runs in its own process.
 process.env['RATE_LIMIT'] = 'on';
@@ -54,6 +55,32 @@ describe('sign-in lockout', () => {
     expect(told[0]).toMatchObject({ kind: 'ACCOUNT_LOCKED', link: '/staff' });
     expect(told[0].body).toMatch(/the last time from .*127\.0\.0\.1/);
     expect(await inbox(user)).toEqual([]);
+  });
+
+  it('counts wrong one-time codes too, and the right password in between does not start again', async () => {
+    const user = await makeStaff(ctx, 'owner');
+    const send = (path: string, body: object) =>
+      ctx.http().post(`/api/v1${path}`).set(user.auth).send(body);
+    const { secret } = (await send('/me/second-factor/start', { password: PASSWORD })).body;
+    const shown = codeFor(fromBase32(secret), stepAt(new Date()));
+    expect((await send('/me/second-factor/confirm', { code: shown })).status).toBe(200);
+    // The code that was just used stands for a wrong one: it is as good as any other.
+    const guess = async () => {
+      const { challenge } = (await login(user.email, PASSWORD)).body;
+      return (await send('/auth/second-factor', { challenge, code: shown })).status;
+    };
+    expect([await guess(), await guess(), await guess()]).toEqual([401, 401, 401]);
+    const { challenge } = (await login(user.email, PASSWORD)).body;
+    const statuses = [];
+    for (let i = 0; i < 2; i += 1) {
+      statuses.push((await send('/auth/second-factor', { challenge, code: shown })).status);
+    }
+    expect(statuses).toEqual([401, 401]);
+    // Six of one address's ten a minute are left for this: locked, not merely slowed.
+    await ctx.close();
+    ctx = await startContext();
+    expect((await send('/auth/second-factor', { challenge, code: shown })).status).toBe(429);
+    expect((await login(user.email, PASSWORD)).status).toBe(429);
   });
 
   it('counts guesses at the current password on the change-password form too', async () => {

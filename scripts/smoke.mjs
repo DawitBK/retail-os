@@ -9,7 +9,7 @@
  * Needs `pnpm build` first. The database name must end in `_smoke`; it is dropped and recreated.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -175,6 +175,18 @@ const sessionFor = async (creds) => {
   if (r.status !== 200) throw new Error(`login failed: ${r.status} ${JSON.stringify(r.json)}`);
   return r.json;
 };
+
+/** What an authenticator app shows now for this secret. */
+function authenticator(secret) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bits = [...secret].map((ch) => alphabet.indexOf(ch).toString(2).padStart(5, '0')).join('');
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const number = mac.readUInt32BE(mac[19] & 15) & 0x7fffffff;
+  return String(number % 1_000_000).padStart(6, '0');
+}
 
 async function main() {
   process.stdout.write(`Smoke test against ${dbName}\n`);
@@ -421,6 +433,28 @@ async function main() {
     { 'idempotency-key': 'smoke-sale-3' },
   );
   check('a cashier cannot change the price', cDiscount.status === 403, `${cDiscount.status}`);
+
+  const codes = await c.bff('POST', '/me/second-factor/start', { password: CASHIER.password });
+  const onNow = await c.bff('POST', '/me/second-factor/confirm', {
+    code: authenticator(codes.json?.secret ?? ''),
+  });
+  check(
+    'one-time codes can be set up',
+    onNow.json?.recoveryCodes?.length === 8,
+    `${codes.status} ${onNow.status}`,
+  );
+  const half = await sessionFor(CASHIER);
+  check('then the password alone gives no session', !!half.challenge && !half.accessToken);
+  const [recovery, another] = onNow.json?.recoveryCodes ?? [];
+  const whole = await api('POST', '/auth/second-factor', {
+    body: { challenge: half.challenge, code: recovery },
+  });
+  check('and a recovery code finishes the sign-in', whole.status === 200, `${whole.status}`);
+  const offAgain = await c.bff('POST', '/me/second-factor/off', {
+    password: CASHIER.password,
+    code: another,
+  });
+  check('they go off with the password and a code', offAgain.status === 204, `${offAgain.status}`);
 }
 
 try {

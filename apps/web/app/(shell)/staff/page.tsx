@@ -102,7 +102,7 @@ export default async function StaffPage({
               <td className="td text-right">
                 <span className="inline-flex gap-2">
                   <Link className="btn" href={`/staff/${u.id}`}>
-                    Sessions
+                    Sign-in
                   </Link>
                   <EntityForm2 user={u} />
                 </span>

@@ -92,6 +92,8 @@ export const users = pgTable(
      * to choose an own one, and only until this moment.
      */
     temporaryPasswordUntil: timestamp('temporary_password_until', { withTimezone: true }),
+    /** Since when a one-time code is asked for after the password; empty means it is not. */
+    secondFactorSince: timestamp('second_factor_since', { withTimezone: true }),
     firstName: text('first_name').notNull(),
     lastName: text('last_name').notNull(),
     role: text('role', { enum: ROLES }).notNull().default('cashier'),
@@ -118,7 +120,7 @@ export const users = pgTable(
 );
 
 /** How a session was opened. */
-export const SIGN_IN_METHODS = ['password', 'single sign-on'] as const;
+export const SIGN_IN_METHODS = ['password', 'password and code', 'single sign-on'] as const;
 export type SignInMethod = (typeof SIGN_IN_METHODS)[number];
 
 /**
@@ -146,6 +148,32 @@ export const refreshTokens = pgTable(
     index('refresh_tokens_family_idx').on(t.familyId),
     index('refresh_tokens_user_idx').on(t.userId),
   ],
+);
+
+/** What an authenticator app and this server share, encrypted with a key that is not in the database. */
+export const secondFactors = pgTable('second_factors', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  secret: text('secret').notNull(),
+  /** The half minute of the last code that was used: none from then or before counts again. */
+  lastStep: integer('last_step').notNull().default(0),
+  createdAt: createdAt(),
+});
+
+/** For the day the phone is gone. Each works once; only its SHA-256 is stored. */
+export const recoveryCodes = pgTable(
+  'recovery_codes',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    codeHash: text('code_hash').notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('recovery_codes_user_hash_uq').on(t.userId, t.codeHash)],
 );
 
 // ---------------------------------------------------------------- catalog

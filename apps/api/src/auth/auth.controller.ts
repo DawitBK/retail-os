@@ -13,7 +13,15 @@ import {
   loginSchema,
   refreshSchema,
   updateStaffSchema,
+  confirmSecondFactorSchema,
+  endSecondFactorSchema,
+  secondFactorSignInSchema,
+  startSecondFactorSchema,
   type ChangePassword,
+  type ConfirmSecondFactor,
+  type EndSecondFactor,
+  type SecondFactorSignIn,
+  type StartSecondFactor,
   type CreateStaff,
   type ListStaffQuery,
   type Login,
@@ -62,6 +70,13 @@ export class AuthController {
   }
 
   @Public()
+  @Post('auth/second-factor')
+  @HttpCode(200)
+  loginWithCode(@Body(new ZodValidationPipe(secondFactorSignInSchema)) body: SecondFactorSignIn) {
+    return this.auth.loginWithCode(body);
+  }
+
+  @Public()
   @Post('auth/refresh')
   @HttpCode(200)
   refresh(@Body(new ZodValidationPipe(refreshSchema)) body: RefreshRequest) {
@@ -89,6 +104,51 @@ export class AuthController {
     @Body(new ZodValidationPipe(changePasswordSchema)) body: ChangePassword,
   ) {
     await this.auth.changePassword(user, body);
+  }
+
+  @DuringSetup()
+  @Get('me/second-factor')
+  secondFactorStatus(@CurrentUser() user: Principal) {
+    return this.auth.secondFactorStatus(user);
+  }
+
+  @DuringSetup()
+  @Post('me/second-factor/start')
+  @HttpCode(200)
+  startSecondFactor(
+    @CurrentUser() user: Principal,
+    @Body(new ZodValidationPipe(startSecondFactorSchema)) body: StartSecondFactor,
+  ) {
+    return this.auth.startSecondFactor(user, body);
+  }
+
+  @DuringSetup()
+  @Post('me/second-factor/confirm')
+  @HttpCode(200)
+  confirmSecondFactor(
+    @CurrentUser() user: Principal,
+    @Body(new ZodValidationPipe(confirmSecondFactorSchema)) body: ConfirmSecondFactor,
+  ) {
+    return this.auth.confirmSecondFactor(user, body);
+  }
+
+  @Post('me/second-factor/off')
+  @HttpCode(204)
+  async endSecondFactor(
+    @CurrentUser() user: Principal,
+    @Body(new ZodValidationPipe(endSecondFactorSchema)) body: EndSecondFactor,
+  ) {
+    await this.auth.endSecondFactor(user, body);
+  }
+
+  @Roles('owner')
+  @Post('staff/:id/second-factor/off')
+  @HttpCode(200)
+  endSecondFactorOf(
+    @CurrentUser() actor: Principal,
+    @Param(new ZodValidationPipe(idParamsSchema)) params: { id: string },
+  ) {
+    return this.auth.endSecondFactorOf(actor, params.id);
   }
 
   @Get('me/sessions')

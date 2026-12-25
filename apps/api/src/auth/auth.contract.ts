@@ -21,6 +21,7 @@ export const userSchema = z.object({
   awaitingSetup: z
     .boolean()
     .describe('Someone else chose the password; it only serves to choose an own one'),
+  secondFactor: z.boolean().describe('A one-time code is asked for after the password'),
   version: z.number().int().min(1),
   createdAt: z.iso.datetime(),
 });
@@ -28,7 +29,7 @@ export type UserDto = z.output<typeof userSchema>;
 
 export const meSchema = userSchema.extend({
   mustDo: z
-    .enum(['change-password'])
+    .enum(['change-password', 'set-up-codes'])
     .nullable()
     .describe('What has to be done before any other route answers'),
 });
@@ -64,6 +65,47 @@ export const tokenPairSchema = z.object({
   user: userSchema,
 });
 export type TokenPair = z.output<typeof tokenPairSchema>;
+
+/** The answer to a right password when a one-time code has to follow. */
+export const challengeSchema = z.object({
+  secondFactor: z.literal('required'),
+  challenge: z.string().describe('Send it back with the code'),
+  expiresIn: z.number().int(),
+});
+export type Challenge = z.output<typeof challengeSchema>;
+export const loginResultSchema = z.union([tokenPairSchema, challengeSchema]);
+
+const code = z
+  .string()
+  .trim()
+  .min(6)
+  .max(60)
+  .describe('Six digits from the app, or one of the recovery codes');
+const currentPassword = z.string().min(1).max(128);
+
+export const secondFactorSignInSchema = z
+  .object({ challenge: z.string().min(1).max(1000), code })
+  .strict();
+export type SecondFactorSignIn = z.output<typeof secondFactorSignInSchema>;
+
+export const secondFactorStatusSchema = z.object({
+  on: z.boolean(),
+  since: z.iso.datetime().nullable(),
+  recoveryCodesLeft: z.number().int().min(0),
+});
+export const startSecondFactorSchema = z.object({ password: currentPassword }).strict();
+export type StartSecondFactor = z.output<typeof startSecondFactorSchema>;
+export const secondFactorSecretSchema = z.object({
+  secret: z.string().describe('To type into an app that cannot scan'),
+  uri: z.string().describe('What the QR code holds'),
+});
+export const confirmSecondFactorSchema = z.object({ code }).strict();
+export type ConfirmSecondFactor = z.output<typeof confirmSecondFactorSchema>;
+export const recoveryCodesSchema = z.object({
+  recoveryCodes: z.array(z.string()).describe('Each works once. They are never shown again.'),
+});
+export const endSecondFactorSchema = z.object({ password: currentPassword, code }).strict();
+export type EndSecondFactor = z.output<typeof endSecondFactorSchema>;
 
 /** Only the owner creates staff accounts; there is no public sign-up. */
 export const createStaffSchema = z
@@ -101,7 +143,11 @@ export const sessionSchema = z.object({
   current: z.boolean().describe('The session this request was made in'),
 });
 export type SessionDto = z.output<typeof sessionSchema>;
-export const sessionListSchema = z.object({ name: z.string(), sessions: z.array(sessionSchema) });
+export const sessionListSchema = z.object({
+  name: z.string(),
+  secondFactor: z.boolean(),
+  sessions: z.array(sessionSchema),
+});
 export const sessionsEndedSchema = z.object({ ended: z.number().int().min(0) });
 
 export const listStaffQuerySchema = paginationQuerySchema.extend({

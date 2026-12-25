@@ -92,7 +92,7 @@ export function accountLockedMessage(person: {
   return {
     kind: 'ACCOUNT_LOCKED',
     title: `Sign-in is locked for ${person.firstName} ${person.lastName}`,
-    body: `A wrong password was given five times${from}. It opens again after 15 minutes. If this was not ${person.firstName}, somebody is guessing: give the account a new password.`,
+    body: `A wrong password or one-time code was given five times${from}. It opens again after 15 minutes. If this was not ${person.firstName}, somebody is guessing: give the account a new password.`,
     link: '/staff',
   };
 }

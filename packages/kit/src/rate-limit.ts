@@ -84,7 +84,7 @@ export interface RateLimitOptions {
   enabled?: () => boolean;
 }
 
-export const AUTH_PATH = /^\/api\/v1\/auth\/(login|register|select-organization)$/;
+export const AUTH_PATH = /^\/api\/v1\/auth\/(login|second-factor|register|select-organization)$/;
 
 /** The defaults every service uses: 10 sign-in or sign-up attempts a minute, 600 requests a minute. */
 export const DEFAULT_RATE_LIMITS: RateLimitOptions = {
