@@ -18,6 +18,7 @@ but nothing in the rules is specific to one shop.
 | Credit        | customer credit limits enforced under concurrency; payments against credit sales; what a customer owes is derived from the sales                                                                                |
 | Accounting    | chart of accounts, journal, ledgers with running balance, trial balance, profit and loss, balance sheet, expenses, opening balances                                                                             |
 | Insight       | alerts, dashboard, stock efficiency (turnover, days of inventory, GMROI), profit by group, cash flow statement, monthly trajectory, forecasts and purchase suggestions ([docs/analytics.md](docs/analytics.md)) |
+| Notifications | owner and managers hear once when a product reaches its reorder point or runs out, and everyone who works with the books when a year is closed ([docs/notifications.md](docs/notifications.md))                 |
 | Import        | catalogue and opening stock from a CSV file, all rows or none, with a dry run                                                                                                                                   |
 | Control       | roles owner, manager, accountant, cashier; audit trail; voids reverse instead of delete; idempotent sales                                                                                                       |
 
