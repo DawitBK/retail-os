@@ -35,6 +35,10 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
     return { error: 'The server cannot be reached. Try again in a moment.' };
   }
   if (res.status === 401) return { error: 'That email and password do not match.' };
+  if (res.status === 403) {
+    const problem = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
+    return { error: `${problem.title ?? 'You cannot sign in'}. ${problem.detail ?? ''}`.trim() };
+  }
   if (res.status === 429) return { error: 'Too many attempts. Wait a minute and try again.' };
   if (!res.ok) return { error: 'Sign-in failed. Try again.' };
 

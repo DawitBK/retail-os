@@ -13,7 +13,7 @@ import { jwtVerify, SignJWT } from 'jose';
 import { z } from 'zod';
 import { DB, type Database } from '../db/db.module.js';
 import { refreshTokens, users, type Role } from '../db/schema.js';
-import { getRequestId } from '@retail/kit';
+import { getRequestId, ProblemException } from '@retail/kit';
 import { forbidden, unauthorized } from './errors.js';
 
 export interface Principal {
@@ -48,6 +48,11 @@ export interface AuthConfig {
 
 /** Routes are denied by default; mark a handler or controller `@Public()` to open it. */
 export const Public = () => SetMetadata(PUBLIC_KEY, true);
+/** What a person still has to do before anything else in the application is open to them. */
+export type MustDo = 'change-password';
+export const DURING_SETUP_KEY = 'retail:during-setup';
+/** Open also to someone who still has something to do first; every other route is closed to them until it is done. */
+export const DuringSetup = () => SetMetadata(DURING_SETUP_KEY, true);
 /** Restrict a handler to the listed roles (a signed-in user of any other role gets 403). */
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES_KEY, roles);
 
@@ -93,6 +98,19 @@ export class TokenService {
   }
 }
 
+/** The first thing this person has to do, or null when everything their role allows is open to them. */
+export const mustDoFirst = (person: { temporaryPasswordUntil: Date | null }): MustDo | null =>
+  person.temporaryPasswordUntil ? 'change-password' : null;
+
+const setupRequired = (mustDo: MustDo) =>
+  new ProblemException(
+    403,
+    'setup-required',
+    'Something has to be done first',
+    'Choose a password of your own',
+    { mustDo },
+  );
+
 /**
  * Every request asks the database who this is now. A token lives for minutes, and someone who was
  * dismissed, demoted or signed out must not go on working until it runs out.
@@ -119,8 +137,14 @@ export class AuthGuard implements CanActivate {
     }>();
     const header = req.headers['authorization'];
     if (!header?.startsWith('Bearer ')) throw unauthorized();
-    const principal = await this.principalOf(header.slice(7).trim());
+    const { principal, mustDo } = await this.whoIs(header.slice(7).trim());
     req.principal = principal;
+    if (
+      mustDo &&
+      !this.reflector.getAllAndOverride<boolean | undefined>(DURING_SETUP_KEY, targets)
+    ) {
+      throw setupRequired(mustDo);
+    }
 
     const roles = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES_KEY, targets);
     if (roles && !roles.includes(principal.role)) {
@@ -132,7 +156,7 @@ export class AuthGuard implements CanActivate {
     return true;
   }
 
-  private async principalOf(token: string): Promise<Principal> {
+  private async whoIs(token: string): Promise<{ principal: Principal; mustDo: MustDo | null }> {
     const { userId, sessionId } = await this.tokens.verifyAccessToken(token);
     const session = this.db
       .select({ id: refreshTokens.id })
@@ -145,12 +169,12 @@ export class AuthGuard implements CanActivate {
         ),
       );
     const [person] = await this.db
-      .select({ role: users.role })
+      .select({ role: users.role, temporaryPasswordUntil: users.temporaryPasswordUntil })
       .from(users)
       .where(
         and(eq(users.id, userId), eq(users.active, true), isNull(users.deletedAt), exists(session)),
       );
     if (!person) throw unauthorized();
-    return { userId, role: person.role };
+    return { principal: { userId, role: person.role }, mustDo: mustDoFirst(person) };
   }
 }

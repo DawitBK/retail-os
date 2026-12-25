@@ -232,13 +232,17 @@ export async function seedDemo(
           `The demo needs a ${role} account and none exists: set DEMO_STAFF_PASSWORD (12 characters or more) so it can create one.`,
         );
       }
-      const created = await auth.createStaff(ownerPrincipal, {
-        email: `${local}@${options.staffEmailDomain}`,
-        password: options.staffPassword,
-        firstName: first,
-        lastName: last,
-        role,
-      });
+      const created = await auth.createStaff(
+        ownerPrincipal,
+        {
+          email: `${local}@${options.staffEmailDomain}`,
+          password: options.staffPassword,
+          firstName: first,
+          lastName: last,
+          role,
+        },
+        { temporary: false },
+      );
       log(`  created ${role} ${created.email}`);
       return created.id;
     };

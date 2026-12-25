@@ -13,7 +13,13 @@ import {
 import argon2 from 'argon2';
 import { and, asc, count, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { recordAudit } from '../common/audit.js';
-import { AUTH_CONFIG, type AuthConfig, type Principal, TokenService } from '../common/auth.js';
+import {
+  AUTH_CONFIG,
+  type AuthConfig,
+  mustDoFirst,
+  type Principal,
+  TokenService,
+} from '../common/auth.js';
 import { escapeLike, forbidden, pgCode, unauthorized, versionConflict } from '../common/errors.js';
 import { DB, type Database, type Tx } from '../db/db.module.js';
 import { refreshTokens, users, type UserRow } from '../db/schema.js';
@@ -23,6 +29,7 @@ import type {
   CreateStaff,
   ListStaffQuery,
   Login,
+  MeDto,
   TokenPair,
   UpdateStaff,
   UserDto,
@@ -37,6 +44,7 @@ export const toUserDto = (row: UserRow): UserDto => ({
   lastName: row.lastName,
   role: row.role,
   active: row.active,
+  awaitingSetup: row.temporaryPasswordUntil !== null,
   version: row.version,
   createdAt: row.createdAt.toISOString(),
 });
@@ -74,6 +82,10 @@ function assertNotLocked(email: string): void {
     throw e;
   }
 }
+
+/** A password someone else chose is good for a week, and only to choose an own one. */
+const TEMPORARY_MS = 7 * 24 * 60 * 60 * 1000;
+const temporaryUntil = () => new Date(now().getTime() + TEMPORARY_MS);
 
 /** Refuse a password that would be guessed early, and say which field it was in. */
 export function assertStrong(password: string, about: string[], field: string): void {
@@ -116,6 +128,14 @@ export class AuthService {
       throw unauthorized('Email or password is incorrect');
     }
     loginFailures.reset(input.email);
+    if (user.temporaryPasswordUntil && user.temporaryPasswordUntil < now()) {
+      throw new ProblemException(
+        403,
+        'temporary-password-expired',
+        'This first password has expired',
+        'It was not used in time. Ask the owner to give you a new one.',
+      );
+    }
     await this.recordSignIn('auth.signed-in', user.id, user.id, { with: 'password' });
     return this.issue(user, randomUUID());
   }
@@ -296,13 +316,13 @@ export class AuthService {
     );
   }
 
-  async me(principal: Principal): Promise<UserDto> {
+  async me(principal: Principal): Promise<MeDto> {
     const [row] = await this.db
       .select()
       .from(users)
       .where(and(eq(users.id, principal.userId), isNull(users.deletedAt)));
     if (!row || !row.active) throw unauthorized('The account no longer exists');
-    return toUserDto(row);
+    return { ...toUserDto(row), mustDo: mustDoFirst(row) };
   }
 
   /** Change your own password; every session (refresh token) is revoked so a stolen one dies. */
@@ -328,7 +348,12 @@ export class AuthService {
     await this.db.transaction(async (tx) => {
       await tx
         .update(users)
-        .set({ passwordHash, version: sql`${users.version} + 1`, updatedAt: now() })
+        .set({
+          passwordHash,
+          temporaryPasswordUntil: null,
+          version: sql`${users.version} + 1`,
+          updatedAt: now(),
+        })
         .where(eq(users.id, row.id));
       await this.revokeAll(tx, row.id);
       await recordAudit(tx, {
@@ -340,7 +365,12 @@ export class AuthService {
     });
   }
 
-  async createStaff(actor: Principal, input: CreateStaff): Promise<UserDto> {
+  /** `temporary: false` is for the demo data only, whose accounts are shared by everyone who looks at it. */
+  async createStaff(
+    actor: Principal,
+    input: CreateStaff,
+    { temporary = true }: { temporary?: boolean } = {},
+  ): Promise<UserDto> {
     assertStrong(input.password, [input.email, input.firstName, input.lastName], 'password');
     const passwordHash = await hashPassword(input.password);
     try {
@@ -350,6 +380,7 @@ export class AuthService {
           .values({
             email: input.email,
             passwordHash,
+            temporaryPasswordUntil: temporary ? temporaryUntil() : null,
             firstName: input.firstName,
             lastName: input.lastName,
             role: input.role,
@@ -440,7 +471,13 @@ export class AuthService {
           ...(input.lastName !== undefined ? { lastName: input.lastName } : {}),
           ...(input.role !== undefined ? { role: input.role } : {}),
           ...(input.active !== undefined ? { active: input.active } : {}),
-          ...(passwordHash ? { passwordHash } : {}),
+          ...(passwordHash
+            ? {
+                passwordHash,
+                // Your own password is yours already; anyone else has to replace the one you typed.
+                temporaryPasswordUntil: actor.userId === id ? null : temporaryUntil(),
+              }
+            : {}),
           version: sql`${users.version} + 1`,
           updatedAt: now(),
         })

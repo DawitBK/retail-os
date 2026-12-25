@@ -18,10 +18,21 @@ export const userSchema = z.object({
   lastName: z.string(),
   role: roleSchema,
   active: z.boolean(),
+  awaitingSetup: z
+    .boolean()
+    .describe('Someone else chose the password; it only serves to choose an own one'),
   version: z.number().int().min(1),
   createdAt: z.iso.datetime(),
 });
 export type UserDto = z.output<typeof userSchema>;
+
+export const meSchema = userSchema.extend({
+  mustDo: z
+    .enum(['change-password'])
+    .nullable()
+    .describe('What has to be done before any other route answers'),
+});
+export type MeDto = z.output<typeof meSchema>;
 
 export const loginSchema = z.object({ email, password: z.string().min(1).max(128) }).strict();
 export type Login = z.output<typeof loginSchema>;

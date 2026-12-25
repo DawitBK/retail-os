@@ -9,6 +9,8 @@ export interface Page<T> {
 }
 
 export interface User {
+  /** Someone else chose the password and the person has not replaced it yet. */
+  awaitingSetup: boolean;
   id: string;
   email: string;
   firstName: string;
@@ -167,6 +169,11 @@ export interface Alert {
   title: string;
   message: string;
   valueMinor: number | null;
+}
+
+/** The signed-in person, with what they have to do before the rest of the application opens. */
+export interface Me extends User {
+  mustDo: 'change-password' | null;
 }
 
 export interface Notification {

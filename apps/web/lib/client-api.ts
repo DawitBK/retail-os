@@ -31,8 +31,13 @@ export async function call<T>(
   const problem = (json ?? {}) as {
     title?: string;
     detail?: string;
+    code?: string;
     errors?: { path?: string; message?: string }[];
   };
+  if (problem.code === 'setup-required') {
+    window.location.href = '/setup';
+    return { ok: false, status: res.status, message: problem.detail };
+  }
   const fieldErrors: Record<string, string> = {};
   const errors: { path: string; message: string }[] = [];
   for (const e of problem.errors ?? []) {

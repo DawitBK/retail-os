@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import { ZodValidationPipe } from '@retail/kit';
-import { CurrentUser, Public, Roles, type Principal } from '../common/auth.js';
+import { CurrentUser, DuringSetup, Public, Roles, type Principal } from '../common/auth.js';
 import {
   changePasswordSchema,
   createStaffSchema,
@@ -75,11 +75,13 @@ export class AuthController {
     await this.auth.logout(body.refreshToken);
   }
 
+  @DuringSetup()
   @Get('me')
   me(@CurrentUser() user: Principal) {
     return this.auth.me(user);
   }
 
+  @DuringSetup()
   @Post('me/password')
   @HttpCode(204)
   async changePassword(

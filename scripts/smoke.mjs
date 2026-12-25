@@ -29,6 +29,8 @@ const WEB = `http://127.0.0.1:${WEB_PORT}`;
 const OWNER = { email: 'owner@smoke.test', password: 'a long smoke passphrase' };
 const CASHIER = { email: 'cashier@smoke.test', password: 'another long smoke passphrase' };
 
+const FIRST_PASSWORD = 'a first smoke passphrase';
+
 const children = [];
 let failures = 0;
 const results = [];
@@ -349,11 +351,30 @@ async function main() {
   // --- a cashier is not a manager
   const staff = await o.bff('POST', '/staff', {
     ...CASHIER,
+    password: FIRST_PASSWORD,
     firstName: 'Cash',
     lastName: 'Ier',
     role: 'cashier',
   });
   check('the owner creates a cashier', staff.status === 201, JSON.stringify(staff.json));
+  const firstSession = await sessionFor({ ...CASHIER, password: FIRST_PASSWORD });
+  const f = browser({ '__Host-ros_refresh': firstSession.refreshToken });
+  const fTill = await f.get('/till');
+  check(
+    'a first password opens nothing but the page to choose an own one',
+    fTill.text.includes('/setup') || fTill.location?.endsWith('/setup'),
+    `${fTill.status} ${fTill.location}`,
+  );
+  const setup = await f.get('/setup');
+  check(
+    'that page renders',
+    setup.status === 200 && setup.text.includes('Choose your own password'),
+  );
+  const chosen = await f.bff('POST', '/me/password', {
+    currentPassword: FIRST_PASSWORD,
+    newPassword: CASHIER.password,
+  });
+  check('the cashier chooses an own password', chosen.status === 204, `${chosen.status}`);
   const cashierSession = await sessionFor(CASHIER);
   const c = browser({ '__Host-ros_refresh': cashierSession.refreshToken });
   const cHome = await c.get('/');

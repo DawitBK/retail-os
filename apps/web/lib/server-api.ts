@@ -8,9 +8,13 @@ import { ACCESS_COOKIE, API_URL } from './session';
 export interface Problem {
   title?: string;
   detail?: string;
+  code?: string;
   status?: number;
   errors?: { path?: string; message?: string }[];
 }
+
+/** The API's word for: this person has something to do first, and /setup is where. */
+export const SETUP_REQUIRED = 'setup-required';
 
 export class ApiError extends Error {
   constructor(
@@ -41,6 +45,7 @@ export async function api<T>(
   if (res.status === 401) redirect('/login');
   if (!res.ok) {
     const problem = (await res.json().catch(() => ({}))) as Problem;
+    if (problem.code === SETUP_REQUIRED) redirect('/setup');
     throw new ApiError(res.status, problem);
   }
   return (res.status === 204 ? undefined : await res.json()) as T;

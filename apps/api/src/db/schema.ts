@@ -87,6 +87,11 @@ export const users = pgTable(
     id: id(),
     email: text('email').notNull(),
     passwordHash: text('password_hash').notNull(),
+    /**
+     * Set while the password is one that somebody else chose (a new account, or a reset by the owner): it only serves
+     * to choose an own one, and only until this moment.
+     */
+    temporaryPasswordUntil: timestamp('temporary_password_until', { withTimezone: true }),
     firstName: text('first_name').notNull(),
     lastName: text('last_name').notNull(),
     role: text('role', { enum: ROLES }).notNull().default('cashier'),

@@ -181,6 +181,68 @@ describe('a password that is easy to guess', () => {
   });
 });
 
+describe('a password someone else chose', () => {
+  const FIRST = 'chosen by the owner';
+  const hire = async (admin: Session) => {
+    const email = `${randomUUID()}@example.test`;
+    const r = await ctx
+      .http()
+      .post('/api/v1/staff')
+      .set(admin.auth)
+      .send({ email, password: FIRST, firstName: 'New', lastName: 'Hire', role: 'cashier' });
+    expect(r.status).toBe(201);
+    expect(r.body.awaitingSetup).toBe(true);
+    return { email, id: r.body.id as string };
+  };
+  const login = (email: string, password: string) =>
+    ctx.http().post('/api/v1/auth/login').send({ email, password });
+  const bearer = (r: { body: { accessToken: string } }) => ({
+    Authorization: `Bearer ${r.body.accessToken}`,
+  });
+
+  it('opens nothing but the choice of an own one', async () => {
+    const { email } = await hire(await makeStaff(ctx, 'owner'));
+    const first = await login(email, FIRST);
+    expect(first.status).toBe(200);
+    const closed = await ctx.http().get('/api/v1/products').set(bearer(first));
+    expect(closed.status).toBe(403);
+    expect(closed.body).toMatchObject({ code: 'setup-required', mustDo: 'change-password' });
+    const me = await ctx.http().get('/api/v1/me').set(bearer(first));
+    expect(me.body.mustDo).toBe('change-password');
+
+    const chosen = await ctx
+      .http()
+      .post('/api/v1/me/password')
+      .set(bearer(first))
+      .send({ currentPassword: FIRST, newPassword: 'a brand new passphrase' });
+    expect(chosen.status).toBe(204);
+    const next = await login(email, 'a brand new passphrase');
+    expect((await ctx.http().get('/api/v1/products').set(bearer(next))).status).toBe(200);
+    expect((await ctx.http().get('/api/v1/me').set(bearer(next))).body.mustDo).toBeNull();
+  });
+
+  it('stops working after a week', async () => {
+    const { email, id } = await hire(await makeStaff(ctx, 'owner'));
+    await ctx.pool.query(
+      `update users set temporary_password_until = now() - interval '1 second' where id = $1`,
+      [id],
+    );
+    const late = await login(email, FIRST);
+    expect(late.status).toBe(403);
+    expect(late.body.code).toBe('temporary-password-expired');
+    expect((await login(email, 'a wrong guess!!')).status).toBe(401);
+  });
+
+  it('is also what a reset by the owner gives, but not what you set for yourself', async () => {
+    const admin = await makeStaff(ctx, 'owner');
+    const who = await makeStaff(ctx, 'cashier');
+    const reset = (id: string) =>
+      ctx.http().patch(`/api/v1/staff/${id}`).set(admin.auth).send({ version: 1, password: FIRST });
+    expect((await reset(who.id)).body.awaitingSetup).toBe(true);
+    expect((await reset(admin.id)).body.awaitingSetup).toBe(false);
+  });
+});
+
 describe('staff administration', () => {
   it('lets only the owner create and manage staff', async () => {
     const admin = await makeStaff(ctx, 'owner');

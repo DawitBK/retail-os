@@ -124,7 +124,7 @@ export function openApiDocument(): Record<string, unknown> {
       id: 'getMe',
       summary: 'The signed-in user',
       tag: 'auth',
-      ok: ok(auth.userSchema),
+      ok: ok(auth.meSchema),
     },
     {
       access: 'staff',
