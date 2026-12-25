@@ -177,6 +177,7 @@ export interface Alert {
 
 /** The signed-in person, with what they have to do before the rest of the application opens. */
 export interface Me extends User {
+  sessionEndsAt: string;
   /** Whether cost prices and profit are filled in for this person. */
   seesCosts: boolean;
   mustDo: 'change-password' | 'set-up-codes' | null;
@@ -192,6 +193,8 @@ export interface Session {
   id: string;
   startedAt: string;
   lastUsedAt: string;
+  endsAt: string;
+  till: boolean;
   method: 'password' | 'password and code' | 'single sign-on';
   address: string | null;
   device: string | null;

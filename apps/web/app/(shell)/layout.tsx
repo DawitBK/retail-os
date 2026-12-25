@@ -2,11 +2,14 @@ import type { ReactNode } from 'react';
 import { logout } from '@/app/login/actions';
 import { Icon } from '@/components/icons';
 import { ShellFrame } from '@/components/shell-frame';
+import { Notice } from '@/components/ui';
+import { formatDateTime } from '@/lib/format';
 import { api, apiOrNull } from '@/lib/server-api';
-import type { User } from '@/lib/types';
+import type { Me } from '@/lib/types';
 
 export default async function ShellLayout({ children }: { children: ReactNode }) {
-  const me = await api<User>('/me');
+  const me = await api<Me>('/me');
+  const endsSoon = Date.parse(me.sessionEndsAt) - Date.now() < 30 * 60_000;
   const [alerts, unread] = await Promise.all([
     apiOrNull<{ critical: number; warning: number; info: number }>('/alerts/count'),
     apiOrNull<{ count: number }>('/notifications/unread-count'),
@@ -27,6 +30,14 @@ export default async function ShellLayout({ children }: { children: ReactNode })
         </form>
       }
     >
+      {endsSoon ? (
+        <div className="no-print mb-4">
+          <Notice>
+            You will be signed out at {formatDateTime(me.sessionEndsAt)}. Finish what you are doing,
+            then sign out and in again.
+          </Notice>
+        </div>
+      ) : null}
       {children}
     </ShellFrame>
   );

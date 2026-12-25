@@ -83,6 +83,22 @@ describe('a sign-in with a one-time code', () => {
     expect(rows[0].after).toEqual({ with: 'password and code' });
   });
 
+  it('remembers between the two steps that it is a till', async () => {
+    const owner = await makeStaff(ctx, 'owner');
+    const { secret } = await turnOn(owner);
+    const { challenge } = (
+      await post('/auth/login', { email: owner.email, password: PASSWORD, till: true })
+    ).body;
+    const { accessToken } = (await answer(challenge, appCode(secret))).body;
+    const { sessionEndsAt } = (
+      await ctx
+        .http()
+        .get('/api/v1/me')
+        .set({ Authorization: `Bearer ${accessToken}` })
+    ).body;
+    expect((Date.parse(sessionEndsAt) - nowMs()) / 3_600_000).toBeCloseTo(12, 0);
+  });
+
   it('refuses a wrong code, and a right one the second time', async () => {
     const owner = await makeStaff(ctx, 'owner');
     const { secret } = await turnOn(owner);

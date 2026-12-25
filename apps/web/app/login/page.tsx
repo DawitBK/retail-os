@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { Notice } from '@/components/ui';
+import { TILL_COOKIE } from '@/lib/session';
 import { ssoConfig } from '@/lib/sso';
 import { LoginForm } from './login-form';
 
@@ -21,7 +23,7 @@ export default async function LoginPage({
         <div className="text-2xl font-semibold tracking-tight">Retail OS</div>
         <p className="mt-1 text-sm text-muted">Sign in to the till and the back office.</p>
       </div>
-      <LoginForm next={next} />
+      <LoginForm next={next} till={(await cookies()).has(TILL_COOKIE)} />
       {ssoOffered ? (
         <a className="btn mt-3 w-full text-center" href={ssoHref}>
           Sign in with SSO

@@ -1,3 +1,4 @@
+import { useClock } from '../src/common/time.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthService } from '../src/auth/auth.service.js';
@@ -419,6 +420,74 @@ describe('a session that has ended', () => {
       { action: 'auth.signed-in', actor: who.id, after: { with: 'password' } },
       { action: 'auth.signed-out', actor: who.id, after: null },
     ]);
+  });
+});
+
+describe('how long a session lasts', () => {
+  const HOUR = 60 * 60 * 1000;
+  const later = async <T>(ms: number, work: () => Promise<T>): Promise<T> => {
+    const restore = useClock(() => new Date(Date.now() + ms));
+    try {
+      return await work();
+    } finally {
+      restore();
+    }
+  };
+  const me = (token: string) =>
+    ctx
+      .http()
+      .get('/api/v1/me')
+      .set({ Authorization: `Bearer ${token}` });
+  const refresh = (refreshToken: string) =>
+    ctx.http().post('/api/v1/auth/refresh').send({ refreshToken });
+  const login = async (who: Session, till?: boolean) =>
+    (
+      await ctx
+        .http()
+        .post('/api/v1/auth/login')
+        .send({ email: who.email, password: PASSWORD, till })
+    ).body as { accessToken: string; refreshToken: string };
+
+  it('is half a day at a till, also when it is used all the time', async () => {
+    const cashier = await makeStaff(ctx, 'cashier');
+    const renewed = await later(11 * HOUR, () => refresh(cashier.refreshToken));
+    expect(renewed.status).toBe(200);
+    const { accessToken, refreshToken } = renewed.body;
+    await later(11.9 * HOUR, async () => expect((await me(accessToken)).status).toBe(200));
+    // The access token itself is still good; the session behind it is over.
+    await later(12.1 * HOUR, async () => {
+      expect((await me(accessToken)).status).toBe(401);
+      expect((await refresh(refreshToken)).status).toBe(401);
+    });
+  });
+
+  it('is a week in an office, and half a day for the same person at a till', async () => {
+    const manager = await makeStaff(ctx, 'manager');
+    const office = await login(manager);
+    const till = await login(manager, true);
+    await later(13 * HOUR, async () => {
+      expect((await refresh(till.refreshToken)).status).toBe(401);
+    });
+    const kept = await later(6 * 24 * HOUR, () => refresh(office.refreshToken));
+    expect(kept.status).toBe(200);
+    await later(7.1 * 24 * HOUR, async () => {
+      expect((await me(kept.body.accessToken)).status).toBe(401);
+      expect((await refresh(kept.body.refreshToken)).status).toBe(401);
+    });
+  });
+
+  it('is what the shop sets', async () => {
+    const own = await startContext({ TILL_SESSION_HOURS: '1', OFFICE_SESSION_DAYS: '2' });
+    try {
+      const hours = async (role: 'owner' | 'cashier') => {
+        const who = await makeStaff(own, role);
+        const { sessionEndsAt } = (await own.http().get('/api/v1/me').set(who.auth)).body;
+        return Math.round((Date.parse(sessionEndsAt) - Date.now()) / HOUR);
+      };
+      expect([await hours('cashier'), await hours('owner')]).toEqual([1, 48]);
+    } finally {
+      await own.close();
+    }
   });
 });
 

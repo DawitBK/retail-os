@@ -8,19 +8,21 @@ import {
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull } from 'drizzle-orm';
 import { jwtVerify, SignJWT } from 'jose';
 import { z } from 'zod';
 import { DB, type Database } from '../db/db.module.js';
 import { refreshTokens, users, type Role, type SignInMethod } from '../db/schema.js';
 import { getRequestId, ProblemException } from '@retail/kit';
 import { forbidden, unauthorized } from './errors.js';
+import { now } from './time.js';
 
 export interface Principal {
   userId: string;
   role: Role;
   /** The session of the request; a command that acts for someone has none. */
   sessionId?: string;
+  sessionEndsAt?: Date;
   /** Something they have to do before anything else is open to them. */
   mustDo?: MustDo;
 }
@@ -31,7 +33,7 @@ export interface AccessClaims {
   sessionId: string;
 }
 const claimsSchema = z.object({ sub: z.uuid(), sid: z.uuid() });
-const challengeSchema = z.object({ sub: z.uuid(), ver: z.number().int() });
+const challengeSchema = z.object({ sub: z.uuid(), ver: z.number().int(), till: z.boolean() });
 /** How long after the password the one-time code may come. */
 export const CHALLENGE_SECONDS = 5 * 60;
 
@@ -42,7 +44,10 @@ export const AUTH_CONFIG = 'AUTH_CONFIG';
 export interface AuthConfig {
   jwtSecret: string;
   accessTtlSeconds: number;
+  /** How long a session may go unused. */
   refreshTtlSeconds: number;
+  /** How long a session may last at all, by where it was opened. */
+  sessionHours?: { till: number; office: number };
   /** An owner or manager who signs in with a password must also have one-time codes. */
   requireSecondFactor?: boolean;
   /** Single sign-on through an OpenID Connect provider; absent means password sign-in only. */
@@ -54,6 +59,8 @@ export interface AuthConfig {
     internalUrl?: string;
   };
 }
+
+export const SESSION_HOURS = { till: 12, office: 7 * 24 };
 
 /** Routes are denied by default; mark a handler or controller `@Public()` to open it. */
 export const Public = () => SetMetadata(PUBLIC_KEY, true);
@@ -97,8 +104,8 @@ export class TokenService {
    * The password was right and a one-time code is still to come. It has a type of its own, so it opens nothing, and it
    * dies with any change to the account (`version`): a new password, a role taken away, codes turned off.
    */
-  async signChallenge(userId: string, version: number): Promise<string> {
-    return new SignJWT({ ver: version })
+  async signChallenge(userId: string, version: number, till: boolean): Promise<string> {
+    return new SignJWT({ ver: version, till })
       .setProtectedHeader({ alg: 'HS256', typ: 'second-factor+jwt' })
       .setSubject(userId)
       .setIssuedAt()
@@ -106,14 +113,16 @@ export class TokenService {
       .sign(this.key);
   }
 
-  async verifyChallenge(token: string): Promise<{ userId: string; version: number } | null> {
+  async verifyChallenge(
+    token: string,
+  ): Promise<{ userId: string; version: number; till: boolean } | null> {
     try {
       const { payload } = await jwtVerify(token, this.key, {
         algorithms: ['HS256'],
         typ: 'second-factor+jwt',
       });
-      const { sub, ver } = challengeSchema.parse(payload);
-      return { userId: sub, version: ver };
+      const { sub, ver, till } = challengeSchema.parse(payload);
+      return { userId: sub, version: ver, till };
     } catch {
       return null;
     }
@@ -215,6 +224,7 @@ export class AuthGuard implements CanActivate {
         temporaryPasswordUntil: users.temporaryPasswordUntil,
         secondFactorSince: users.secondFactorSince,
         method: refreshTokens.method,
+        endsAt: refreshTokens.endsAt,
       })
       .from(users)
       .innerJoin(
@@ -223,12 +233,13 @@ export class AuthGuard implements CanActivate {
           eq(refreshTokens.userId, users.id),
           eq(refreshTokens.familyId, sessionId),
           isNull(refreshTokens.revokedAt),
+          gt(refreshTokens.endsAt, now()),
         ),
       )
       .where(and(eq(users.id, userId), eq(users.active, true), isNull(users.deletedAt)))
       .limit(1);
     if (!person) throw unauthorized();
     const mustDo = mustDoFirst(person, this.config.requireSecondFactor);
-    return { userId, role: person.role, sessionId, mustDo };
+    return { userId, role: person.role, sessionId, sessionEndsAt: person.endsAt, mustDo };
   }
 }

@@ -138,6 +138,10 @@ export const refreshTokens = pgTable(
     tokenHash: text('token_hash').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    /** The session is over then, however much it is used. Every token of it carries the same moment. */
+    endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+    /** Opened at a till that several people can reach, so it ends sooner. */
+    till: boolean('till').notNull().default(false),
     method: text('method', { enum: SIGN_IN_METHODS }).notNull().default('password'),
     address: text('address'),
     device: text('device'),

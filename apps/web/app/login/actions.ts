@@ -8,8 +8,10 @@ import {
   API_URL,
   ACCESS_COOKIE,
   REFRESH_COOKIE,
+  TILL_COOKIE,
   accessCookie,
   clearedCookie,
+  cookieOptions,
   refreshCookie,
   type TokenPair,
 } from '@/lib/session';
@@ -52,7 +54,8 @@ async function enterPassword(form: FormData): Promise<LoginState> {
   const password = String(form.get('password') ?? '');
   if (!email || !password) return { error: 'Enter your email and password.' };
 
-  const res = await send('login', { email, password });
+  const till = (await cookies()).has(TILL_COOKIE);
+  const res = await send('login', { email, password, till });
   if (!res) return { error: UNREACHABLE };
   if (res.status === 401) return { error: 'That email and password do not match.' };
   if (res.status === 403) {
@@ -96,4 +99,12 @@ export async function logout(): Promise<void> {
   jar.set(clearedCookie(ACCESS_COOKIE));
   jar.set(clearedCookie(REFRESH_COOKIE));
   redirect('/login');
+}
+
+/** Whether this computer is a shared till. It belongs to the computer, so it is kept there and also holds for single sign-on. */
+export async function setTill(shared: boolean): Promise<void> {
+  const year = 365 * 24 * 60 * 60;
+  (await cookies()).set(
+    shared ? { name: TILL_COOKIE, value: '1', ...cookieOptions(year) } : clearedCookie(TILL_COOKIE),
+  );
 }

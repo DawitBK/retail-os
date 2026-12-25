@@ -18,6 +18,9 @@ export const envSchema = baseEnvSchema.extend({
     .int()
     .min(3600)
     .default(60 * 60 * 24 * 14),
+  /** However much it is used, a session ends after this long: at a till (always for a cashier), and elsewhere. */
+  TILL_SESSION_HOURS: z.coerce.number().int().min(1).max(168).default(12),
+  OFFICE_SESSION_DAYS: z.coerce.number().int().min(1).max(90).default(7),
   /**
    * Owners and managers who sign in with a password must also use one-time codes: they set them up before
    * anything else opens. Off, each person may still turn them on. Single sign-on is left to its provider.
