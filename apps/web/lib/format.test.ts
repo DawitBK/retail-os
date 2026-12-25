@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { formatMoneyCompact, label, parseMoney, toInput } from './format';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  formatDate,
+  formatDateTime,
+  formatMoneyCompact,
+  label,
+  parseMoney,
+  toInput,
+  today,
+} from './format';
 
 describe('money input', () => {
   it('parses plain amounts into minor units', () => {
@@ -31,5 +39,25 @@ describe('axis money', () => {
     expect(formatMoneyCompact(0)).toBe('0');
     expect(formatMoneyCompact(50_000_000)).toBe('500K');
     expect(formatMoneyCompact(-250_000_000)).toBe('-2.5M');
+  });
+});
+
+describe('the time in the shop', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it('is what pages show, whatever the clock of the server is set to', () => {
+    expect(formatDateTime('2026-12-25T06:36:00.000Z')).toBe('25 Dec 2026, 09:36');
+    expect(formatDate('2026-12-25T22:30:00.000Z')).toBe('26 Dec 2026');
+    vi.stubEnv('BUSINESS_TIMEZONE', 'America/New_York');
+    expect(formatDateTime('2026-12-25T02:00:00.000Z')).toBe('24 Dec 2026, 21:00');
+    expect(formatDate('2026-12-25')).toBe('25 Dec 2026');
+  });
+
+  it('decides which day it is', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-31T22:00:00.000Z') });
+    expect(today()).toBe('2027-01-01');
   });
 });
