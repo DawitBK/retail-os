@@ -35,6 +35,8 @@ Money is integer minor units (santim), never a float.
   (`accounting.int.test.ts`, "stock records and the inventory account").
 - **Two tills never sell the last unit twice**, and two tills never push a customer past their
   credit limit (`sales.int.test.ts`).
+- **A backup is only called restored when it is the same.** Every row, every balance and every guard
+  is compared, and the bad cases are refused (`pnpm drill`).
 - **The client never decides money.** A sale carries no price, cost, total or stock; the server
   settles them (`sales`, `domain.test.ts`).
 
@@ -72,6 +74,17 @@ Six months of connected trading (about 1,900 sales, purchases, returns, damage, 
 expenses) replayed through the real services, so the books and the shelves agree. Safe to run again.
 Details, options and the production guard are in [docs/demo-data.md](docs/demo-data.md).
 
+## Back it up
+
+```sh
+DATABASE_URL=postgres://... node scripts/backup/backup.mjs --to <folder>   # one checked copy
+DATABASE_URL=postgres://... node scripts/backup/restore.mjs <backup>       # into a new database
+pnpm drill                                                                 # proves both, from nothing
+```
+
+The runbook for a shop, with schedules and copies off the machine, is in
+[docs/backup-and-restore.md](docs/backup-and-restore.md).
+
 ## Test it
 
 ```sh
@@ -89,6 +102,7 @@ apps/api/        the HTTP API (NestJS)
 apps/web/        the till, back office and statements (Next.js; session kept server-side, ADR 0004)
 packages/kit/    shared building blocks: env, logging, problem+json, pagination, health, OpenAPI
 packages/config/ shared TypeScript and ESLint presets
+scripts/         the smoke test, and backup, restore and the restore drill
 docs/            ADRs, the accounting rules, analytics formulas, demo data, the enterprise-bar scorecard
 ```
 
