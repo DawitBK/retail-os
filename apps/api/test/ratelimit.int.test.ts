@@ -1,15 +1,17 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { OutboxDispatcher } from '../src/notifications/outbox.dispatcher.js';
 import { makeStaff, PASSWORD, startContext, type TestContext } from './helpers.js';
 
 // Rate limiting is off under tests unless asked for; this file asks, and runs in its own process.
 process.env['RATE_LIMIT'] = 'on';
 
 describe('sign-in lockout', () => {
+  // A new application for each test: the limit per address is counted from zero again.
   let ctx: TestContext;
-  beforeAll(async () => {
+  beforeEach(async () => {
     ctx = await startContext();
   });
-  afterAll(async () => {
+  afterEach(async () => {
     await ctx.close();
   });
 
@@ -27,6 +29,31 @@ describe('sign-in lockout', () => {
     expect(locked.body).toMatchObject({ code: 'rate-limited', status: 429 });
     // Another account, even an unknown one, is not affected by that lock.
     expect((await login('someone-else@example.test', 'whatever it is')).status).toBe(401);
+  });
+
+  it('puts the lock on record with where it came from, and tells the owner once', async () => {
+    // What the test before this one left waiting.
+    await ctx.app.get(OutboxDispatcher).tick();
+    const owner = await makeStaff(ctx, 'owner');
+    const user = await makeStaff(ctx, 'cashier');
+    for (let i = 0; i < 6; i += 1) await login(user.email, 'not the right password');
+    const { rows } = await ctx.pool.query(
+      `select action, count(*)::int as n, count(address)::int as addressed
+         from audit_log where entity_id = $1 and actor = 'anonymous' group by action order by action`,
+      [user.id],
+    );
+    expect(rows).toEqual([
+      { action: 'auth.locked-out', n: 1, addressed: 1 },
+      { action: 'auth.sign-in-failed', n: 5, addressed: 5 },
+    ]);
+    await ctx.app.get(OutboxDispatcher).tick();
+    const inbox = async (who: { auth: { Authorization: string } }) =>
+      (await ctx.http().get('/api/v1/notifications').set(who.auth)).body.items;
+    const told = await inbox(owner);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ kind: 'ACCOUNT_LOCKED', link: '/staff' });
+    expect(told[0].body).toMatch(/the last time from .*127\.0\.0\.1/);
+    expect(await inbox(user)).toEqual([]);
   });
 
   it('counts guesses at the current password on the change-password form too', async () => {

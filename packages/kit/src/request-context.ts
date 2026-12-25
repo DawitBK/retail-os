@@ -7,12 +7,18 @@ export const REQUEST_ID_HEADER = 'x-request-id';
 
 interface RequestContext {
   requestId: string;
+  address?: string;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();
 
 export function getRequestId(): string | undefined {
   return storage.getStore()?.requestId;
+}
+
+/** Where the request came from. Behind a reverse proxy this needs TRUST_PROXY_HOPS, or it is the proxy's address. */
+export function getClientAddress(): string | undefined {
+  return storage.getStore()?.address;
 }
 
 // Accept a caller-supplied id only if it is short and made of safe characters.
@@ -24,6 +30,7 @@ export function requestContextMiddleware(logger?: Logger) {
     const inbound = req.header(REQUEST_ID_HEADER);
     const requestId = inbound && SAFE_ID.test(inbound) ? inbound : randomUUID();
     res.setHeader(REQUEST_ID_HEADER, requestId);
+    const address = req.ip;
     const started = process.hrtime.bigint();
     res.on('finish', () => {
       logger?.info(
@@ -32,11 +39,12 @@ export function requestContextMiddleware(logger?: Logger) {
           method: req.method,
           path: req.originalUrl.split('?')[0],
           status: res.statusCode,
+          address,
           durationMs: Number(process.hrtime.bigint() - started) / 1e6,
         },
         'request completed',
       );
     });
-    storage.run({ requestId }, next);
+    storage.run({ requestId, address }, next);
   };
 }

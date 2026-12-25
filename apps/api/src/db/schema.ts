@@ -942,6 +942,8 @@ export const auditLog = pgTable(
     before: jsonb('before'),
     after: jsonb('after'),
     requestId: text('request_id'),
+    /** Where the request came from; empty for what the system did by itself. */
+    address: text('address'),
     createdAt: createdAt(),
   },
   (t) => [index('audit_log_entity_idx').on(t.entityType, t.entityId)],
@@ -987,7 +989,12 @@ export const outboxEvents = pgTable(
   ],
 );
 
-export const NOTIFICATION_KINDS = ['LOW_STOCK', 'OUT_OF_STOCK', 'YEAR_CLOSED'] as const;
+export const NOTIFICATION_KINDS = [
+  'LOW_STOCK',
+  'OUT_OF_STOCK',
+  'YEAR_CLOSED',
+  'ACCOUNT_LOCKED',
+] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /** Something that happened and that a person should know, one row per person. Made by the outbox dispatcher. */
@@ -1012,7 +1019,7 @@ export const notifications = pgTable(
   (t) => [
     check(
       'notifications_kind_valid',
-      sql`${t.kind} in ('LOW_STOCK', 'OUT_OF_STOCK', 'YEAR_CLOSED')`,
+      sql`${t.kind} in ('LOW_STOCK', 'OUT_OF_STOCK', 'YEAR_CLOSED', 'ACCOUNT_LOCKED')`,
     ),
     check('notifications_link_local', sql`${t.link} ~ '^/([^/]|$)'`),
     // One per person per event: an event that is handled twice cannot tell anyone twice.

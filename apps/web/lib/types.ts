@@ -178,7 +178,7 @@ export interface Me extends User {
 
 export interface Notification {
   id: string;
-  kind: 'LOW_STOCK' | 'OUT_OF_STOCK' | 'YEAR_CLOSED';
+  kind: 'LOW_STOCK' | 'OUT_OF_STOCK' | 'YEAR_CLOSED' | 'ACCOUNT_LOCKED';
   title: string;
   body: string;
   link: string;

@@ -82,3 +82,17 @@ export function yearClosedMessage(close: {
     link: '/accounting',
   };
 }
+
+export function accountLockedMessage(person: {
+  firstName: string;
+  lastName: string;
+  address: string | null;
+}): Message {
+  const from = person.address ? `, the last time from ${person.address}` : '';
+  return {
+    kind: 'ACCOUNT_LOCKED',
+    title: `Sign-in is locked for ${person.firstName} ${person.lastName}`,
+    body: `A wrong password was given five times${from}. It opens again after 15 minutes. If this was not ${person.firstName}, somebody is guessing: give the account a new password.`,
+    link: '/staff',
+  };
+}

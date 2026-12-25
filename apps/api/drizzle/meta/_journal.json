@@ -64,6 +64,13 @@
       "when": 1798176992412,
       "tag": "0008_temporary_passwords",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798177142124,
+      "tag": "0009_sign_in_records",
+      "breakpoints": true
     }
   ]
 }

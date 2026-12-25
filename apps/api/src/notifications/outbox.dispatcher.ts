@@ -17,7 +17,7 @@ import {
   users,
   type Role,
 } from '../db/schema.js';
-import { stockMessage, yearClosedMessage, type Message } from './messages.js';
+import { accountLockedMessage, stockMessage, yearClosedMessage, type Message } from './messages.js';
 
 export const OUTBOX_OPTIONS = 'RETAIL_OUTBOX_OPTIONS';
 
@@ -33,6 +33,7 @@ const MAX_ATTEMPTS = 5;
 /** Older news is no news: after a long stop, or on imported history, people get no flood of messages. */
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
+const OWNERS: Role[] = ['owner'];
 const BUYERS: Role[] = ['owner', 'manager'];
 const BOOKKEEPERS: Role[] = ['owner', 'manager', 'accountant'];
 
@@ -49,6 +50,8 @@ const yearClosedPayload = z.object({
   closedThrough: z.iso.date(),
   netProfitMinor: z.number().int(),
 });
+
+const lockedOutPayload = z.object({ userId: z.uuid(), address: z.string().nullable() });
 
 /** 5 s, 20 s, 80 s, then about 5 minutes. */
 const retryDelayMs = (attempts: number) => 5000 * 4 ** (attempts - 1);
@@ -163,6 +166,13 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     } else if (event.topic === 'books.year-closed') {
       const close = yearClosedPayload.parse(event.payload);
       await this.tell(tx, event, BOOKKEEPERS, yearClosedMessage(close));
+    } else if (event.topic === 'auth.locked-out') {
+      const { userId, address } = lockedOutPayload.parse(event.payload);
+      const [person] = await tx.select().from(users).where(eq(users.id, userId));
+      if (!person) return;
+      // The platform administrator is hidden from every other owner, also here.
+      const only = person.platformAdmin ? person.id : undefined;
+      await this.tell(tx, event, OWNERS, accountLockedMessage({ ...person, address }), only);
     }
     // Every other event is on record, and nobody has to be told.
   }
@@ -198,12 +208,20 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     event: EventRow,
     roles: Role[],
     message: Message | null,
+    only?: string,
   ): Promise<void> {
     if (!message) return;
     const people = await tx
       .select({ id: users.id })
       .from(users)
-      .where(and(inArray(users.role, roles), eq(users.active, true), isNull(users.deletedAt)));
+      .where(
+        and(
+          inArray(users.role, roles),
+          eq(users.active, true),
+          isNull(users.deletedAt),
+          only ? eq(users.id, only) : undefined,
+        ),
+      );
     if (people.length === 0) return;
     await tx
       .insert(notifications)

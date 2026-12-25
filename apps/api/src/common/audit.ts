@@ -1,4 +1,4 @@
-import { getRequestId } from '@retail/kit';
+import { getClientAddress, getRequestId } from '@retail/kit';
 import type { Tx } from '../db/db.module.js';
 import { auditLog } from '../db/schema.js';
 
@@ -18,5 +18,6 @@ export async function recordAudit(tx: Tx, entry: AuditEntry): Promise<void> {
     before: entry.before ?? null,
     after: entry.after ?? null,
     requestId: getRequestId() ?? null,
+    address: getClientAddress() ?? null,
   });
 }

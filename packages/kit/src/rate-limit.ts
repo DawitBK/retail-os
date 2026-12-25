@@ -193,8 +193,9 @@ export class FailureLimiter {
     if (f && f.lockedUntil > t) throw new LockedOutError(Math.ceil((f.lockedUntil - t) / 1000));
   }
 
-  recordFailure(key: string): void {
-    if (!this.on()) return;
+  /** Returns true when this failure is the one that locks the key. */
+  recordFailure(key: string): boolean {
+    if (!this.on()) return false;
     const t = this.now();
     if (this.map.size >= MAX_ENTRIES && !this.map.has(key)) {
       const first = this.map.keys().next();
@@ -206,7 +207,10 @@ export class FailureLimiter {
       this.map.set(key, f);
     }
     f.count += 1;
-    if (f.count >= this.options.maxFailures) f.lockedUntil = t + this.options.lockMs;
+    if (f.count < this.options.maxFailures) return false;
+    const already = f.lockedUntil > t;
+    f.lockedUntil = t + this.options.lockMs;
+    return !already;
   }
 
   reset(key: string): void {

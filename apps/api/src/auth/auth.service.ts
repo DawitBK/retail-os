@@ -1,8 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   conflict,
   FailureLimiter,
+  getClientAddress,
+  getRequestId,
   LockedOutError,
   notFound,
   ProblemException,
@@ -22,7 +24,7 @@ import {
 } from '../common/auth.js';
 import { escapeLike, forbidden, pgCode, unauthorized, versionConflict } from '../common/errors.js';
 import { DB, type Database, type Tx } from '../db/db.module.js';
-import { refreshTokens, users, type UserRow } from '../db/schema.js';
+import { outboxEvents, refreshTokens, users, type UserRow } from '../db/schema.js';
 import { namesFrom, roleFromIdp, type SsoAccess } from './sso-access.js';
 import type {
   ChangePassword,
@@ -101,6 +103,8 @@ export const hashPassword = (password: string) => argon2.hash(password, ARGON2);
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger('Auth');
+
   constructor(
     @Inject(DB) private readonly db: Database,
     @Inject(TokenService) private readonly tokens: TokenService,
@@ -118,13 +122,11 @@ export class AuthService {
       .verify(user?.passwordHash ?? DUMMY_HASH, input.password)
       .catch(() => false);
     if (!user || !ok || !user.active) {
-      loginFailures.recordFailure(input.email);
-      if (user) {
-        // An unknown address is not written down: people type their password there by mistake.
-        await this.recordSignIn('auth.sign-in-failed', user.id, 'anonymous', {
-          reason: ok ? 'account switched off' : 'wrong password',
-        });
-      }
+      await this.recordFailedSignIn(
+        input.email,
+        user,
+        ok ? 'account switched off' : 'wrong password',
+      );
       throw unauthorized('Email or password is incorrect');
     }
     loginFailures.reset(input.email);
@@ -305,6 +307,32 @@ export class AuthService {
     if (ended[0]) await this.recordSignIn('auth.signed-out', ended[0].userId, ended[0].userId);
   }
 
+  /** Count a wrong password and put it on record. The one that locks the account is also reported to the owner. */
+  private async recordFailedSignIn(
+    email: string,
+    user: UserRow | undefined,
+    reason: string,
+  ): Promise<void> {
+    const locked = loginFailures.recordFailure(email);
+    if (!user) {
+      // The address typed is not written down: people type their password there by mistake.
+      this.logger.warn(
+        `Sign-in failed for an address without an account${locked ? ', now locked' : ''}, from ${getClientAddress()} (request ${getRequestId()})`,
+      );
+      return;
+    }
+    await this.db.transaction(async (tx) => {
+      const entry = { actor: 'anonymous', entityType: 'user', entityId: user.id };
+      await recordAudit(tx, { ...entry, action: 'auth.sign-in-failed', after: { reason } });
+      if (!locked) return;
+      await recordAudit(tx, { ...entry, action: 'auth.locked-out' });
+      await tx.insert(outboxEvents).values({
+        topic: 'auth.locked-out',
+        payload: { userId: user.id, address: getClientAddress() ?? null },
+      });
+    });
+  }
+
   private async recordSignIn(
     action: string,
     userId: string,
@@ -336,7 +364,7 @@ export class AuthService {
     assertNotLocked(row.email);
     const ok = await argon2.verify(row.passwordHash, input.currentPassword).catch(() => false);
     if (!ok) {
-      loginFailures.recordFailure(row.email);
+      await this.recordFailedSignIn(row.email, row, 'wrong current password');
       throw unprocessable('wrong-password', 'The current password is not correct');
     }
     loginFailures.reset(row.email);
