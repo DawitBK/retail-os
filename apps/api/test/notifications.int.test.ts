@@ -227,7 +227,11 @@ describe('the dispatcher', () => {
     await dispatch();
     expect((await event(bad)).attempts).toBe(1);
     for (let i = 0; i < 6; i += 1) {
-      await ctx.pool.query('update outbox_events set next_attempt_at = now() where id = $1', [bad]);
+      await ctx.pool.query(
+        // A second ago: the database counts in microseconds, and the dispatcher in milliseconds.
+        `update outbox_events set next_attempt_at = now() - interval '1 second' where id = $1`,
+        [bad],
+      );
       await dispatch();
     }
     const last = await event(bad);
