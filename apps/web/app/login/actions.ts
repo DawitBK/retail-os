@@ -3,6 +3,7 @@
 import { cookies, headers } from 'next/headers';
 import { forwardedFor } from '@/lib/client-ip';
 import { redirect } from 'next/navigation';
+import { safeNext } from '@/lib/safe-path';
 import {
   API_URL,
   ACCESS_COOKIE,
@@ -40,7 +41,7 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
   const jar = await cookies();
   jar.set(accessCookie(tokens));
   jar.set(refreshCookie(tokens));
-  redirect(String(form.get('next') ?? '').startsWith('/') ? String(form.get('next')) : '/');
+  redirect(safeNext(String(form.get('next') ?? '')));
 }
 
 export async function logout(): Promise<void> {

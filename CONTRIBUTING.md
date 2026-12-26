@@ -18,9 +18,10 @@ pnpm typecheck
 pnpm build
 pnpm test
 pnpm test:integration
+pnpm drill                # the restore drill; its database must end in _drill
 ```
 
-CI runs exactly these, in this order.
+CI runs exactly these, in this order, with the smoke test (`pnpm smoke`) before the drill.
 
 ## Conventions
 

@@ -169,6 +169,16 @@ export interface Alert {
   valueMinor: number | null;
 }
 
+export interface Notification {
+  id: string;
+  kind: 'LOW_STOCK' | 'OUT_OF_STOCK' | 'YEAR_CLOSED';
+  title: string;
+  body: string;
+  link: string;
+  read: boolean;
+  createdAt: string;
+}
+
 export interface Damage {
   id: string;
   number: string;

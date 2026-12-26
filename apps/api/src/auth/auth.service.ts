@@ -8,6 +8,7 @@ import {
   ProblemException,
   tooManyRequests,
   toPage,
+  unprocessable,
 } from '@retail/kit';
 import argon2 from 'argon2';
 import { and, asc, count, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
@@ -95,9 +96,16 @@ export class AuthService {
       .catch(() => false);
     if (!user || !ok || !user.active) {
       loginFailures.recordFailure(input.email);
+      if (user) {
+        // An unknown address is not written down: people type their password there by mistake.
+        await this.recordSignIn('auth.sign-in-failed', user.id, 'anonymous', {
+          reason: ok ? 'account switched off' : 'wrong password',
+        });
+      }
       throw unauthorized('Email or password is incorrect');
     }
     loginFailures.reset(input.email);
+    await this.recordSignIn('auth.signed-in', user.id, user.id, { with: 'password' });
     return this.issue(user, randomUUID());
   }
 
@@ -190,6 +198,7 @@ export class AuthService {
         return row!;
       });
     }
+    await this.recordSignIn('auth.signed-in', user.id, user.id, { with: 'single sign-on' });
     return this.issue(user, randomUUID());
   }
 
@@ -227,6 +236,12 @@ export class AuthService {
           .update(refreshTokens)
           .set({ revokedAt: now() })
           .where(and(eq(refreshTokens.familyId, token.familyId), isNull(refreshTokens.revokedAt)));
+        await recordAudit(tx, {
+          actor: 'anonymous',
+          action: 'auth.session-token-reused',
+          entityType: 'user',
+          entityId: token.userId,
+        });
         return 'reuse';
       }
       if (token.expiresAt.getTime() <= Date.now()) throw unauthorized('Refresh token has expired');
@@ -246,7 +261,7 @@ export class AuthService {
   }
 
   async logout(presented: string): Promise<void> {
-    await this.db
+    const ended = await this.db
       .update(refreshTokens)
       .set({ revokedAt: now() })
       .where(
@@ -254,7 +269,20 @@ export class AuthService {
           isNull(refreshTokens.revokedAt),
           sql`${refreshTokens.familyId} = (select family_id from refresh_tokens where token_hash = ${sha256(presented)})`,
         ),
-      );
+      )
+      .returning({ userId: refreshTokens.userId });
+    if (ended[0]) await this.recordSignIn('auth.signed-out', ended[0].userId, ended[0].userId);
+  }
+
+  private async recordSignIn(
+    action: string,
+    userId: string,
+    actor: string,
+    after?: Record<string, string>,
+  ): Promise<void> {
+    await this.db.transaction((tx) =>
+      recordAudit(tx, { actor, action, entityType: 'user', entityId: userId, after }),
+    );
   }
 
   async me(principal: Principal): Promise<UserDto> {
@@ -272,10 +300,15 @@ export class AuthService {
       .select()
       .from(users)
       .where(and(eq(users.id, principal.userId), isNull(users.deletedAt)));
-    const ok = row
-      ? await argon2.verify(row.passwordHash, input.currentPassword).catch(() => false)
-      : false;
-    if (!row || !ok) throw unauthorized('Current password is incorrect');
+    if (!row) throw unauthorized();
+    // Counted with the failed sign-ins, so a borrowed screen is no way round the lock.
+    assertNotLocked(row.email);
+    const ok = await argon2.verify(row.passwordHash, input.currentPassword).catch(() => false);
+    if (!ok) {
+      loginFailures.recordFailure(row.email);
+      throw unprocessable('wrong-password', 'The current password is not correct');
+    }
+    loginFailures.reset(row.email);
     const passwordHash = await hashPassword(input.newPassword);
     await this.db.transaction(async (tx) => {
       await tx
@@ -424,7 +457,10 @@ export class AuthService {
       tokenHash: sha256(refreshToken),
       expiresAt: new Date(Date.now() + this.config.refreshTtlSeconds * 1000),
     });
-    const accessToken = await this.tokens.signAccessToken({ userId: user.id, role: user.role });
+    const accessToken = await this.tokens.signAccessToken({
+      userId: user.id,
+      sessionId: familyId,
+    });
     return {
       accessToken,
       refreshToken,

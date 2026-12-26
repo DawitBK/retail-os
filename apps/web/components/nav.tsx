@@ -17,11 +17,12 @@ export function currentNavItem(pathname: string, role: Role): NavItem | undefine
 
 export function Nav({
   role,
-  alerts,
+  badges,
   onNavigate,
 }: {
   role: Role;
-  alerts: number;
+  /** A number to show beside an entry, by its address. */
+  badges: Record<string, number>;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
@@ -53,8 +54,8 @@ export function Nav({
                   >
                     <Icon name={n.icon} className={best === n.href ? 'text-brand' : 'text-muted'} />
                     <span className="flex-1">{n.label}</span>
-                    {n.href === '/alerts' && alerts > 0 ? (
-                      <span className="badge bg-bad/10 text-bad">{alerts}</span>
+                    {badges[n.href] ? (
+                      <span className="badge bg-bad/10 text-bad">{badges[n.href]}</span>
                     ) : null}
                   </Link>
                 </li>

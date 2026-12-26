@@ -7,16 +7,17 @@ import type { User } from '@/lib/types';
 
 export default async function ShellLayout({ children }: { children: ReactNode }) {
   const me = await api<User>('/me');
-  const alerts = await apiOrNull<{ critical: number; warning: number; info: number }>(
-    '/alerts/count',
-  );
+  const [alerts, unread] = await Promise.all([
+    apiOrNull<{ critical: number; warning: number; info: number }>('/alerts/count'),
+    apiOrNull<{ count: number }>('/notifications/unread-count'),
+  ]);
   const urgent = alerts ? alerts.critical + alerts.warning : 0;
 
   return (
     <ShellFrame
       name={`${me.firstName} ${me.lastName}`}
       role={me.role}
-      alerts={urgent}
+      badges={{ '/alerts': urgent, '/notifications': unread?.count ?? 0 }}
       signOut={
         <form action={logout}>
           <button className="btn !min-h-8 !px-2.5" aria-label="Sign out" title="Sign out">

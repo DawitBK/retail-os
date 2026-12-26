@@ -18,6 +18,7 @@ but nothing in the rules is specific to one shop.
 | Credit        | customer credit limits enforced under concurrency; payments against credit sales; what a customer owes is derived from the sales                                                                                |
 | Accounting    | chart of accounts, journal, ledgers with running balance, trial balance, profit and loss, balance sheet, expenses, opening balances                                                                             |
 | Insight       | alerts, dashboard, stock efficiency (turnover, days of inventory, GMROI), profit by group, cash flow statement, monthly trajectory, forecasts and purchase suggestions ([docs/analytics.md](docs/analytics.md)) |
+| Notifications | owner and managers hear once when a product reaches its reorder point or runs out, and everyone who works with the books when a year is closed ([docs/notifications.md](docs/notifications.md))                 |
 | Import        | catalogue and opening stock from a CSV file, all rows or none, with a dry run                                                                                                                                   |
 | Control       | roles owner, manager, accountant, cashier; audit trail; voids reverse instead of delete; idempotent sales                                                                                                       |
 
@@ -35,6 +36,8 @@ Money is integer minor units (santim), never a float.
   (`accounting.int.test.ts`, "stock records and the inventory account").
 - **Two tills never sell the last unit twice**, and two tills never push a customer past their
   credit limit (`sales.int.test.ts`).
+- **A backup is only called restored when it is the same.** Every row, every balance and every guard
+  is compared, and the bad cases are refused (`pnpm drill`).
 - **The client never decides money.** A sale carries no price, cost, total or stock; the server
   settles them (`sales`, `domain.test.ts`).
 
@@ -50,7 +53,7 @@ Next.js 16 and React 19 with Tailwind for the till and back office, Vitest, pnpm
 corepack enable
 pnpm install
 pnpm db:up                       # PostgreSQL 18 in Docker
-cp .env.example .env             # then export its values, or use your own loader
+cp .env.example .env             # set your own JWT_SECRET, then export its values
 pnpm build
 pnpm --filter @retail/api db:migrate
 OWNER_EMAIL=you@example.com OWNER_PASSWORD='a long passphrase' pnpm --filter @retail/api owner:bootstrap
@@ -72,6 +75,17 @@ Six months of connected trading (about 1,900 sales, purchases, returns, damage, 
 expenses) replayed through the real services, so the books and the shelves agree. Safe to run again.
 Details, options and the production guard are in [docs/demo-data.md](docs/demo-data.md).
 
+## Back it up
+
+```sh
+DATABASE_URL=postgres://... node scripts/backup/backup.mjs --to <folder>   # one checked copy
+DATABASE_URL=postgres://... node scripts/backup/restore.mjs <backup>       # into a new database
+pnpm drill                                                                 # proves both, from nothing
+```
+
+The runbook for a shop, with schedules and copies off the machine, is in
+[docs/backup-and-restore.md](docs/backup-and-restore.md).
+
 ## Test it
 
 ```sh
@@ -89,6 +103,7 @@ apps/api/        the HTTP API (NestJS)
 apps/web/        the till, back office and statements (Next.js; session kept server-side, ADR 0004)
 packages/kit/    shared building blocks: env, logging, problem+json, pagination, health, OpenAPI
 packages/config/ shared TypeScript and ESLint presets
+scripts/         the smoke test, and backup, restore and the restore drill
 docs/            ADRs, the accounting rules, analytics formulas, demo data, the enterprise-bar scorecard
 ```
 

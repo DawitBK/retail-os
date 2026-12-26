@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import type { Express } from 'express';
+import type { Express, NextFunction, Request, Response } from 'express';
 import type { Logger } from 'pino';
 import { ProblemExceptionFilter } from './problem.js';
 import { DEFAULT_RATE_LIMITS, rateLimitMiddleware, type RateLimitOptions } from './rate-limit.js';
@@ -22,6 +22,11 @@ export function applyKit(app: INestApplication, logger?: Logger, options: KitOpt
   const hops = Number(process.env['TRUST_PROXY_HOPS'] ?? 0);
   if (Number.isInteger(hops) && hops > 0) express.set('trust proxy', hops);
   app.use(requestContextMiddleware(logger));
+  // Tokens, customers and money: no browser and no proxy on the way may keep a copy.
+  app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   if (options.rateLimit !== false)
     app.use(rateLimitMiddleware(options.rateLimit ?? DEFAULT_RATE_LIMITS));
   app.useGlobalFilters(new ProblemExceptionFilter(logger));

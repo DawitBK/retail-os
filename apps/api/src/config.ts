@@ -7,7 +7,11 @@ export const envSchema = baseEnvSchema.extend({
     .min(1)
     .regex(/^postgres(ql)?:\/\//, 'must be a postgres:// URL'),
   /** HMAC key for access tokens; at least 32 characters so a weak key fails at boot. */
-  JWT_SECRET: z.string().min(32, 'must be at least 32 characters'),
+  JWT_SECRET: z
+    .string()
+    .min(32, 'must be at least 32 characters')
+    // Everyone can read the example's value, and whoever knows the key can sign in as the owner.
+    .refine((key) => !/change-?me/i.test(key), 'is the example value; make your own'),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
   REFRESH_TOKEN_TTL_SECONDS: z.coerce
     .number()
@@ -26,6 +30,13 @@ export const envSchema = baseEnvSchema.extend({
     .url({ protocol: /^https?$/, error: 'must be an absolute http or https URL' })
     .refine((value) => !value.endsWith('/'), 'must not end with a slash')
     .optional(),
+  /** How often the API looks for events to turn into notifications, in milliseconds; 0 turns that off in this process. */
+  OUTBOX_POLL_MS: z.coerce
+    .number()
+    .int()
+    .max(3_600_000)
+    .refine((ms) => ms === 0 || ms >= 100, 'must be 0 (off) or at least 100')
+    .default(5000),
   /** The shop's time zone: it decides which day a sale or an expense belongs to. */
   BUSINESS_TIMEZONE: z.string().min(1).default('Africa/Addis_Ababa'),
 });

@@ -11,11 +11,12 @@ the affected version or commit. You can expect an acknowledgement within a few d
 ## Scope and status
 
 Controls in the API today: default-deny authorization with four roles, argon2id password hashing,
-rotating refresh tokens with reuse detection, sessions ended on disable or password change,
-staff-only accounts (no public sign-up), strict input validation, prices and costs decided only on
-the server, an append-only audit log, and a database that refuses unbalanced or edited accounting
-records. Controls still to do (sign-in rate limiting, lockout, MFA, return and damage workflows)
-are listed honestly in the [enterprise bar](docs/enterprise-bar.md).
+limits on sign-in attempts per address and per account, rotating refresh tokens with reuse detection,
+sessions that end at once on sign-out, disable, a new role or a password change, staff-only accounts (no
+public sign-up), strict input validation, prices and costs decided only on the server, an append-only
+audit log, and a database that refuses unbalanced or edited accounting records. What is still missing (a second
+factor first of all) is listed in order of risk in the
+[security self-check](docs/security-self-check.md).
 
 ## Practices
 

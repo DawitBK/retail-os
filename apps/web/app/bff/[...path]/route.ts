@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { forwardedFor } from '@/lib/client-ip';
+import { apiPath } from '@/lib/safe-path';
 import { ACCESS_COOKIE, API_URL } from '@/lib/session';
 import { fetchWithRetry } from '@/lib/resilient-fetch';
 
@@ -8,7 +9,8 @@ import { fetchWithRetry } from '@/lib/resilient-fetch';
  * the token never reaches page JavaScript, and it forwards just the headers the API cares about.
  */
 async function forward(request: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
-  const { path } = await ctx.params;
+  const path = apiPath((await ctx.params).path);
+  if (path === null) return NextResponse.json({ title: 'Not found', status: 404 }, { status: 404 });
   const token = request.cookies.get(ACCESS_COOKIE)?.value;
   if (!token) return NextResponse.json({ title: 'Signed out', status: 401 }, { status: 401 });
 
@@ -22,20 +24,20 @@ async function forward(request: NextRequest, ctx: { params: Promise<{ path: stri
   if (idem) headers['idempotency-key'] = idem;
 
   const hasBody = request.method !== 'GET' && request.method !== 'DELETE';
-  const upstream = await fetchWithRetry(
-    `${API_URL}/api/v1/${path.join('/')}${request.nextUrl.search}`,
-    {
-      method: request.method,
-      headers,
-      body: hasBody ? await request.text() : undefined,
-      cache: 'no-store',
-    },
-  );
+  const upstream = await fetchWithRetry(`${API_URL}/api/v1/${path}${request.nextUrl.search}`, {
+    method: request.method,
+    headers,
+    body: hasBody ? await request.text() : undefined,
+    cache: 'no-store',
+  });
 
   const body = upstream.status === 204 ? null : await upstream.text();
   return new NextResponse(body, {
     status: upstream.status,
-    headers: { 'content-type': upstream.headers.get('content-type') ?? 'application/json' },
+    headers: {
+      'content-type': upstream.headers.get('content-type') ?? 'application/json',
+      'cache-control': 'no-store',
+    },
   });
 }
 

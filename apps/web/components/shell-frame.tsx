@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Icon } from '@/components/icons';
@@ -13,13 +14,13 @@ import type { Role } from '@/lib/types';
 export function ShellFrame({
   name,
   role,
-  alerts,
+  badges,
   signOut,
   children,
 }: {
   name: string;
   role: Role;
-  alerts: number;
+  badges: Record<string, number>;
   signOut: ReactNode;
   children: ReactNode;
 }) {
@@ -74,7 +75,7 @@ export function ShellFrame({
             <Icon name="close" />
           </button>
         </div>
-        <Nav role={role} alerts={alerts} onNavigate={() => setOpen(false)} />
+        <Nav role={role} badges={badges} onNavigate={() => setOpen(false)} />
       </aside>
       <div className="min-w-0">
         <header className="no-print sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-white/90 px-4 py-2.5 backdrop-blur md:px-6">
@@ -99,16 +100,18 @@ export function ShellFrame({
             )}
           </nav>
           <div className="flex items-center gap-3">
-            <div className="hidden text-right leading-tight sm:block">
-              <div className="text-sm font-medium">{name}</div>
-              <div className="text-xs text-muted capitalize">{role}</div>
-            </div>
-            <span
-              aria-hidden="true"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-brand/10 text-xs font-semibold text-brand"
-            >
-              {initials}
-            </span>
+            <Link href="/account" className="flex items-center gap-3" aria-label="Your account">
+              <span className="hidden text-right leading-tight sm:block">
+                <span className="block text-sm font-medium">{name}</span>
+                <span className="block text-xs text-muted capitalize">{role}</span>
+              </span>
+              <span
+                aria-hidden="true"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-brand/10 text-xs font-semibold text-brand"
+              >
+                {initials}
+              </span>
+            </Link>
             {signOut}
           </div>
         </header>

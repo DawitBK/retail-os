@@ -69,6 +69,13 @@ jobs:
       - name: End-to-end smoke test (API + web app + PostgreSQL 18)
         run: DATABASE_URL=postgres://retail:retail@localhost:5432/retail_smoke pnpm smoke
 
+      # The runner's own pg_dump is older than the server, so the tools in the server's container are used.
+      - name: Restore drill (back up, restore, prove the books)
+        run: pnpm drill
+        env:
+          DATABASE_URL: postgres://retail:retail@localhost:5432/retail_drill
+          BACKUP_PG_CONTAINER: ${{ job.services.postgres.id }}
+
   secrets:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { OutboxDispatcher } from '../src/notifications/outbox.dispatcher.js';
 import { makeTeam, startContext, type Staff, type TestContext } from './helpers.js';
 
 let ctx: TestContext;
@@ -107,6 +108,14 @@ describe('closing a financial year', () => {
       .body;
     expect(periods.closedThrough).toBe('2019-12-31');
     expect(periods.closes[0]).toMatchObject({ fiscalYear: 2019, netProfitMinor: 70_000 });
+
+    await ctx.app.get(OutboxDispatcher).tick();
+    const told = await ctx.http().get('/api/v1/notifications').set(team.accountant.auth);
+    expect(told.body.items[0]).toMatchObject({
+      kind: 'YEAR_CLOSED',
+      title: 'The books for 2019 are closed',
+    });
+    expect(told.body.items[0].body).toContain('profit of 700.00 birr');
   });
 
   it("leaves the closed year's profit and loss and the balance sheet intact", async () => {

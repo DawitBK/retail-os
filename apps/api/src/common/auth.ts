@@ -4,18 +4,29 @@ import {
   type ExecutionContext,
   Inject,
   Injectable,
+  Logger,
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { and, eq, exists, isNull } from 'drizzle-orm';
 import { jwtVerify, SignJWT } from 'jose';
-import type { Role } from '../db/schema.js';
-import { ROLES } from '../db/schema.js';
+import { z } from 'zod';
+import { DB, type Database } from '../db/db.module.js';
+import { refreshTokens, users, type Role } from '../db/schema.js';
+import { getRequestId } from '@retail/kit';
 import { forbidden, unauthorized } from './errors.js';
 
 export interface Principal {
   userId: string;
   role: Role;
 }
+
+/** What an access token says: who, and in which session. What they may do is looked up, not carried. */
+export interface AccessClaims {
+  userId: string;
+  sessionId: string;
+}
+const claimsSchema = z.object({ sub: z.uuid(), sid: z.uuid() });
 
 export const PUBLIC_KEY = 'retail:public';
 export const ROLES_KEY = 'retail:roles';
@@ -59,57 +70,87 @@ export class TokenService {
     this.key = new TextEncoder().encode(config.jwtSecret);
   }
 
-  async signAccessToken(principal: Principal): Promise<string> {
-    return new SignJWT({ role: principal.role })
+  async signAccessToken({ userId, sessionId }: AccessClaims): Promise<string> {
+    return new SignJWT({ sid: sessionId })
       .setProtectedHeader({ alg: 'HS256', typ: 'at+jwt' })
-      .setSubject(principal.userId)
+      .setSubject(userId)
       .setIssuedAt()
       .setExpirationTime(`${this.config.accessTtlSeconds}s`)
       .sign(this.key);
   }
 
-  async verifyAccessToken(token: string): Promise<Principal> {
+  async verifyAccessToken(token: string): Promise<AccessClaims> {
     try {
-      const { payload } = await jwtVerify(token, this.key, { algorithms: ['HS256'] });
-      const role = payload['role'];
-      if (typeof payload.sub !== 'string' || !(ROLES as readonly unknown[]).includes(role)) {
-        throw new Error('malformed claims');
-      }
-      return { userId: payload.sub, role: role as Role };
+      const { payload } = await jwtVerify(token, this.key, {
+        algorithms: ['HS256'],
+        typ: 'at+jwt',
+      });
+      const { sub, sid } = claimsSchema.parse(payload);
+      return { userId: sub, sessionId: sid };
     } catch {
       throw unauthorized();
     }
   }
 }
 
+/**
+ * Every request asks the database who this is now. A token lives for minutes, and someone who was
+ * dismissed, demoted or signed out must not go on working until it runs out.
+ */
 @Injectable()
 export class AuthGuard implements CanActivate {
+  private readonly logger = new Logger('Access');
+
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(TokenService) private readonly tokens: TokenService,
+    @Inject(DB) private readonly db: Database,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
     const isPublic = this.reflector.getAllAndOverride<boolean | undefined>(PUBLIC_KEY, targets);
+    if (isPublic) return true;
     const req = context.switchToHttp().getRequest<{
+      method: string;
+      path: string;
       headers: Record<string, string | undefined>;
       principal?: Principal;
     }>();
     const header = req.headers['authorization'];
-    const bearer = header?.startsWith('Bearer ') ? header.slice(7).trim() : undefined;
-
-    // A public route still reads a token when one is sent (so it can personalise), but never requires one.
-    if (isPublic) {
-      if (bearer)
-        req.principal = await this.tokens.verifyAccessToken(bearer).catch(() => undefined);
-      return true;
-    }
-    if (!bearer) throw unauthorized();
-    req.principal = await this.tokens.verifyAccessToken(bearer);
+    if (!header?.startsWith('Bearer ')) throw unauthorized();
+    const principal = await this.principalOf(header.slice(7).trim());
+    req.principal = principal;
 
     const roles = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES_KEY, targets);
-    if (roles && !roles.includes(req.principal.role)) throw forbidden();
+    if (roles && !roles.includes(principal.role)) {
+      this.logger.warn(
+        `Refused ${req.method} ${req.path} to ${principal.role} ${principal.userId} (request ${getRequestId()})`,
+      );
+      throw forbidden();
+    }
     return true;
+  }
+
+  private async principalOf(token: string): Promise<Principal> {
+    const { userId, sessionId } = await this.tokens.verifyAccessToken(token);
+    const session = this.db
+      .select({ id: refreshTokens.id })
+      .from(refreshTokens)
+      .where(
+        and(
+          eq(refreshTokens.familyId, sessionId),
+          eq(refreshTokens.userId, users.id),
+          isNull(refreshTokens.revokedAt),
+        ),
+      );
+    const [person] = await this.db
+      .select({ role: users.role })
+      .from(users)
+      .where(
+        and(eq(users.id, userId), eq(users.active, true), isNull(users.deletedAt), exists(session)),
+      );
+    if (!person) throw unauthorized();
+    return { userId, role: person.role };
   }
 }
