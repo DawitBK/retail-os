@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { conflict, notFound, toPage } from '@retail/kit';
 import type { Pagination } from '@retail/kit';
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
+import { requireOwner } from '../approvals/owner-approval.js';
+import { SHOP_RULES, type ShopRules } from '../common/shop-rules.js';
 import { runOnce, type OnceKey } from '../common/idempotency.js';
 import { recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
@@ -67,7 +69,10 @@ const pct = (part: number, whole: number): number | null =>
 
 @Injectable()
 export class AccountingService {
-  constructor(@Inject(DB) private readonly db: Database) {}
+  constructor(
+    @Inject(DB) private readonly db: Database,
+    @Inject(SHOP_RULES) private readonly rules: ShopRules,
+  ) {}
 
   // ---------- chart of accounts, journal, ledger ----------
 
@@ -489,6 +494,13 @@ export class AccountingService {
       const [expense] = await tx.select().from(expenses).where(eq(expenses.id, id)).for('update');
       if (!expense) throw notFound(`Expense ${id} does not exist`);
       if (expense.voidedAt) throw conflict('expense-already-voided', 'Expense is already voided');
+      await requireOwner(tx, this.rules, actor, {
+        kind: 'EXPENSE_VOID',
+        subjectId: id,
+        amountMinor: expense.amountMinor,
+        summary: `Void the expense "${expense.description}" of ${expense.expenseDate}`,
+        reason: input.reason,
+      });
       if (expense.journalEntryId) {
         await voidJournalEntry(tx, expense.journalEntryId, {
           userId: actor.userId,

@@ -189,9 +189,7 @@ export class OidcService {
         }
       : undefined;
     const email = info.email.trim().toLowerCase();
-    return access
-      ? this.auth.loginWithVerifiedEmail(email, info.sub, access)
-      : this.auth.loginWithVerifiedEmail(email, info.sub);
+    return this.auth.loginWithVerifiedEmail(email, info.sub, access, input.till);
   }
 
   /**

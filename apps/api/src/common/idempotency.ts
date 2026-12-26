@@ -4,6 +4,7 @@ import { conflict, unprocessable, ZodValidationPipe } from '@retail/kit';
 import { and, eq } from 'drizzle-orm';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
+import { OwnerApprovalNeeded } from '../approvals/owner-approval.js';
 import type { Database, Tx } from '../db/db.module.js';
 import { idempotencyKeys } from '../db/schema.js';
 import type { Principal } from './auth.js';
@@ -52,6 +53,20 @@ export const Once = createParamDecorator((_data: unknown, context: ExecutionCont
  * same key may try again. The same key with a different request is rejected (422).
  */
 export async function runOnce<T>(
+  db: Database,
+  once: OnceKey | undefined,
+  work: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  try {
+    return await inOneTransaction(db, once, work);
+  } catch (e) {
+    // The work is undone by now, so the question to the owner is written down on its own.
+    if (e instanceof OwnerApprovalNeeded) throw await e.record(db);
+    throw e;
+  }
+}
+
+function inOneTransaction<T>(
   db: Database,
   once: OnceKey | undefined,
   work: (tx: Tx) => Promise<T>,

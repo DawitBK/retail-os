@@ -15,6 +15,7 @@ const input = {
   codeVerifier: 'v'.repeat(50),
   nonce: 'nonce-12345',
   redirectUri: 'https://shop.example.com/login/sso/callback',
+  till: false,
 };
 
 async function idToken(overrides: Record<string, unknown> = {}) {
@@ -84,7 +85,8 @@ function provider(opts: { token?: string; info?: Record<string, unknown>; tokenS
 
 const auth = {
   loginWithVerifiedEmail: vi.fn(
-    async (email: string, _subject?: string, _access?: unknown) => ({ email }) as never,
+    async (email: string, _subject?: string, _access?: unknown, _till?: boolean) =>
+      ({ email }) as never,
   ),
   revokeSessionsBySsoSubject: vi.fn(async () => 1),
 };
@@ -246,7 +248,12 @@ describe('OidcService', () => {
         `${INTERNAL}/token`,
         `${INTERNAL}/me`,
       ]);
-      expect(auth.loginWithVerifiedEmail).toHaveBeenCalledWith('owner@shop.com', 'user-1');
+      expect(auth.loginWithVerifiedEmail).toHaveBeenCalledWith(
+        'owner@shop.com',
+        'user-1',
+        undefined,
+        false,
+      );
     });
 
     it('fetches the signing keys of a back-channel logout from the internal address', async () => {
@@ -342,7 +349,12 @@ describe('OidcService', () => {
       );
       await internalService().exchange(input);
       expect(seen).toEqual([`${INTERNAL}${DISCOVERY_PATH}`, `${INTERNAL}/token`, `${INTERNAL}/me`]);
-      expect(auth.loginWithVerifiedEmail).toHaveBeenCalledWith('owner@shop.com', 'user-1');
+      expect(auth.loginWithVerifiedEmail).toHaveBeenCalledWith(
+        'owner@shop.com',
+        'user-1',
+        undefined,
+        false,
+      );
     });
 
     it('still answers 503 when the internal address cannot be reached', async () => {
@@ -360,7 +372,12 @@ describe('OidcService', () => {
   it('signs in the account whose verified email the provider returns (lower-cased)', async () => {
     vi.stubGlobal('fetch', provider({ token: await idToken() }));
     await service().exchange(input);
-    expect(auth.loginWithVerifiedEmail).toHaveBeenCalledWith('owner@shop.com', 'user-1');
+    expect(auth.loginWithVerifiedEmail).toHaveBeenCalledWith(
+      'owner@shop.com',
+      'user-1',
+      undefined,
+      false,
+    );
   });
 
   describe('the roles the provider manages for this application (app_roles)', () => {
@@ -378,21 +395,31 @@ describe('OidcService', () => {
         provider({ token: await idToken({ app_roles: ['manager', 'cashier'] }), info: profile }),
       );
       await service().exchange(input);
-      expect(auth.loginWithVerifiedEmail).toHaveBeenCalledWith('owner@shop.com', 'user-1', {
-        roles: ['manager', 'cashier'],
-        firstName: 'Abebe',
-        lastName: 'Kebede',
-      });
+      expect(auth.loginWithVerifiedEmail).toHaveBeenCalledWith(
+        'owner@shop.com',
+        'user-1',
+        {
+          roles: ['manager', 'cashier'],
+          firstName: 'Abebe',
+          lastName: 'Kebede',
+        },
+        false,
+      );
     });
 
     it('passes an empty list on (the provider says: no access), not "nothing sent"', async () => {
       vi.stubGlobal('fetch', provider({ token: await idToken({ app_roles: [] }), info: profile }));
       await service().exchange(input);
-      expect(auth.loginWithVerifiedEmail).toHaveBeenCalledWith('owner@shop.com', 'user-1', {
-        roles: [],
-        firstName: 'Abebe',
-        lastName: 'Kebede',
-      });
+      expect(auth.loginWithVerifiedEmail).toHaveBeenCalledWith(
+        'owner@shop.com',
+        'user-1',
+        {
+          roles: [],
+          firstName: 'Abebe',
+          lastName: 'Kebede',
+        },
+        false,
+      );
     });
 
     it('passes no access information when the provider sends no app_roles, so the person needs an existing account as before', async () => {

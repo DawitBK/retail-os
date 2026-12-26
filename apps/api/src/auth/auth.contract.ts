@@ -32,10 +32,18 @@ export const meSchema = userSchema.extend({
     .enum(['change-password', 'set-up-codes'])
     .nullable()
     .describe('What has to be done before any other route answers'),
+  sessionEndsAt: z.iso.datetime().describe('When this session is over, also when it is in use'),
+  seesCosts: z.boolean().describe('Whether cost prices and profit are filled in for this person'),
 });
 export type MeDto = z.output<typeof meSchema>;
 
-export const loginSchema = z.object({ email, password: z.string().min(1).max(128) }).strict();
+/** A till ends sooner than an office computer; a cashier is always at one. */
+const till = z
+  .boolean()
+  .default(false)
+  .describe('Signing in at a till that several people can reach');
+
+export const loginSchema = z.object({ email, password: z.string().min(1).max(128), till }).strict();
 export type Login = z.output<typeof loginSchema>;
 
 export const oidcExchangeSchema = z
@@ -44,6 +52,7 @@ export const oidcExchangeSchema = z
     codeVerifier: z.string().min(43).max(128),
     nonce: z.string().min(8).max(200),
     redirectUri: z.url().max(2048),
+    till,
   })
   .strict();
 export type OidcExchange = z.output<typeof oidcExchangeSchema>;
@@ -137,6 +146,8 @@ export const sessionSchema = z.object({
   id: z.uuid(),
   startedAt: z.iso.datetime(),
   lastUsedAt: z.iso.datetime().describe('Renewed about every quarter of an hour while in use'),
+  endsAt: z.iso.datetime().describe('Then it is over, also when it is in use'),
+  till: z.boolean(),
   method: z.enum(SIGN_IN_METHODS),
   address: z.string().nullable(),
   device: z.string().nullable().describe('What the browser says it is'),

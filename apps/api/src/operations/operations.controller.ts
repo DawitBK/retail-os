@@ -74,16 +74,19 @@ export class OperationsController {
     return this.damage.report(actor, body, once);
   }
 
-  @Roles(...WATCHERS)
+  @Roles(...STAFF)
   @Get('damage')
-  listDamage(@Query(new ZodValidationPipe(listDamageQuerySchema)) q: ListDamageQuery) {
-    return this.damage.list(q);
+  listDamage(
+    @CurrentUser() viewer: Principal,
+    @Query(new ZodValidationPipe(listDamageQuerySchema)) q: ListDamageQuery,
+  ) {
+    return this.damage.list(viewer, q);
   }
 
-  @Roles(...WATCHERS)
+  @Roles(...STAFF)
   @Get('damage/:id')
-  getDamage(@Param(idParams) p: { id: string }) {
-    return this.damage.get(p.id);
+  getDamage(@CurrentUser() viewer: Principal, @Param(idParams) p: { id: string }) {
+    return this.damage.get(viewer, p.id);
   }
 
   @Roles(...MANAGERS)
@@ -122,16 +125,19 @@ export class OperationsController {
     return this.audits.start(actor, body, once);
   }
 
-  @Roles(...WATCHERS)
+  @Roles(...STAFF)
   @Get('stock-audits')
-  listAudits(@Query(new ZodValidationPipe(listAuditsQuerySchema)) q: ListAuditsQuery) {
-    return this.audits.list(q);
+  listAudits(
+    @CurrentUser() viewer: Principal,
+    @Query(new ZodValidationPipe(listAuditsQuerySchema)) q: ListAuditsQuery,
+  ) {
+    return this.audits.list(viewer, q);
   }
 
-  @Roles(...WATCHERS)
+  @Roles(...STAFF)
   @Get('stock-audits/:id')
-  getAudit(@Param(idParams) p: { id: string }) {
-    return this.audits.get(p.id);
+  getAudit(@CurrentUser() viewer: Principal, @Param(idParams) p: { id: string }) {
+    return this.audits.get(viewer, p.id);
   }
 
   @Roles(...FLOOR)

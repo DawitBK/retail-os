@@ -1,4 +1,5 @@
-import type { NotificationKind } from '../db/schema.js';
+import { birr } from '../common/money.js';
+import type { ApprovalKind, NotificationKind } from '../db/schema.js';
 
 export interface Message {
   kind: NotificationKind;
@@ -62,9 +63,6 @@ export function stockMessage(changes: StockChange[]): Message | null {
   };
 }
 
-const birr = (minor: number) =>
-  `${(minor / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} birr`;
-
 export function yearClosedMessage(close: {
   fiscalYear: number;
   closedThrough: string;
@@ -96,3 +94,31 @@ export function accountLockedMessage(person: {
     link: '/staff',
   };
 }
+
+const ASKED: Record<ApprovalKind, string> = {
+  SALE_DISCOUNT: 'a discount',
+  SALE_RETURN: 'a refund',
+  SALE_VOID: 'the void of a sale',
+  EXPENSE_VOID: 'the void of an expense',
+};
+interface Approval {
+  kind: ApprovalKind;
+  amountMinor: number;
+  summary: string;
+  reason: string | null;
+  decisionNote: string | null;
+}
+
+export const approvalNeededMessage = (a: Approval, who: string): Message => ({
+  kind: 'APPROVAL_NEEDED',
+  title: `${who} asks for ${ASKED[a.kind]} of ${birr(a.amountMinor)}`,
+  body: `${a.summary}.${a.reason ? ` Reason: ${a.reason}` : ''}`,
+  link: '/approvals',
+});
+
+export const approvalDecidedMessage = (a: Approval, approved: boolean): Message => ({
+  kind: 'APPROVAL_DECIDED',
+  title: `The owner ${approved ? 'approved' : 'refused'} ${ASKED[a.kind]} of ${birr(a.amountMinor)}`,
+  body: `${a.summary}.${a.decisionNote ? ` The owner says: ${a.decisionNote}` : ''}${approved ? ' Do exactly the same again within 24 hours.' : ''}`,
+  link: '/approvals',
+});

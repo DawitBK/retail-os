@@ -1,10 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import { ACCOUNT } from '../accounting/ledger.js';
+import { birr } from '../common/money.js';
+import { SHOP_RULES, type ShopRules } from '../common/shop-rules.js';
 import { businessDate, getBusinessTimezone, now } from '../common/time.js';
 import { DB, type Database } from '../db/db.module.js';
 import {
   accounts,
+  cashCounts,
   damageRecords,
   journalEntries,
   journalLines,
@@ -12,13 +15,14 @@ import {
   saleItems,
   sales,
 } from '../db/schema.js';
+import type { ALERT_TYPES } from './operations.contract.js';
 
 /** A product that has not sold for this many days, and still has stock, is dead stock. */
 const DEAD_STOCK_DAYS = 90;
 
 type Severity = 'INFO' | 'WARNING' | 'CRITICAL';
 export interface Alert {
-  type: 'OUT_OF_STOCK' | 'LOW_STOCK' | 'NEGATIVE_MARGIN' | 'DEAD_STOCK' | 'DAMAGE_PENDING_APPROVAL';
+  type: (typeof ALERT_TYPES)[number];
   severity: Severity;
   productId: string | null;
   title: string;
@@ -39,7 +43,10 @@ const daysAgo = (date: string, n: number) => {
 
 @Injectable()
 export class InsightsService {
-  constructor(@Inject(DB) private readonly db: Database) {}
+  constructor(
+    @Inject(DB) private readonly db: Database,
+    @Inject(SHOP_RULES) private readonly rules: ShopRules,
+  ) {}
 
   /**
    * Things that need someone's attention, worked out from the data every time they are asked for.
@@ -111,6 +118,7 @@ export class InsightsService {
         valueMinor: null,
       });
     }
+    alerts.push(...(await this.cashAlerts()));
     const rank: Record<Severity, number> = { CRITICAL: 0, WARNING: 1, INFO: 2 };
     alerts.sort((a, b) => rank[a.severity] - rank[b.severity]);
     return {
@@ -121,6 +129,55 @@ export class InsightsService {
         info: alerts.filter((a) => a.severity === 'INFO').length,
       },
     };
+  }
+
+  private async cashAlerts(): Promise<Alert[]> {
+    const alerts: Alert[] = [];
+    const [pending] = await this.db
+      .select()
+      .from(cashCounts)
+      .where(eq(cashCounts.status, 'PENDING'));
+    if (pending) {
+      const difference = pending.countedMinor - pending.expectedMinor;
+      alerts.push({
+        type: 'CASH_DIFFERENCE',
+        severity: 'WARNING',
+        productId: null,
+        title: `${birr(Math.abs(difference))} ${difference < 0 ? 'missing from' : 'too much in'} the cash`,
+        message: `Count ${pending.number} differs from the books. Accept the difference, or have it counted again`,
+        valueMinor: null,
+      });
+    }
+    if (!this.rules.cashCountReminder) return alerts;
+    const [last] = await this.db
+      .select({ at: cashCounts.createdAt })
+      .from(cashCounts)
+      .where(ne(cashCounts.status, 'REJECTED'))
+      .orderBy(desc(cashCounts.createdAt))
+      .limit(1);
+    const [moved] = await this.db
+      .select({ day: sql<string | null>`min(${journalEntries.entryDate})::text` })
+      .from(journalLines)
+      .innerJoin(journalEntries, eq(journalEntries.id, journalLines.entryId))
+      .innerJoin(accounts, eq(accounts.id, journalLines.accountId))
+      .where(
+        and(
+          eq(accounts.code, ACCOUNT.CASH),
+          lt(journalEntries.entryDate, businessDate()),
+          last ? gt(journalEntries.createdAt, last.at) : undefined,
+        ),
+      );
+    if (moved?.day) {
+      alerts.push({
+        type: 'CASH_NOT_COUNTED',
+        severity: 'WARNING',
+        productId: null,
+        title: 'The cash was not counted at closing',
+        message: `Cash has moved since ${moved.day} and nobody has counted it after that`,
+        valueMinor: null,
+      });
+    }
+    return alerts;
   }
 
   /** Revenue, cost and expenses for a range of days, read from the ledger so it always matches the books. */

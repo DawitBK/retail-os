@@ -24,12 +24,29 @@ export function toInput(minor: number | null | undefined): string {
   return (minor / 100).toFixed(2);
 }
 
+/**
+ * Pages are made on a server, whose clock is usually set to UTC. A time has to read as it did in the shop: the same
+ * setting, with the same default, as in the API. In the browser there is no setting, and its own clock is right.
+ */
+const shopTimeZone = () =>
+  typeof window === 'undefined'
+    ? process.env['BUSINESS_TIMEZONE'] || 'Africa/Addis_Ababa'
+    : undefined;
+
+/** A day without a time ("2026-12-25") is that day everywhere. */
+const zoneOf = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? 'UTC' : shopTimeZone());
+
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return '–';
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? iso
-    : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    : d.toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: zoneOf(iso),
+      });
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
@@ -43,11 +60,13 @@ export function formatDateTime(iso: string | null | undefined): string {
         year: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
+        timeZone: shopTimeZone(),
       });
 }
 
+/** Today in the shop, as YYYY-MM-DD. */
 export function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: shopTimeZone() }).format(new Date());
 }
 
 export function monthStart(): string {

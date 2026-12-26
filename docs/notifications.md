@@ -10,6 +10,8 @@ rows every few seconds and turns some of them into notifications, one per person
 | The same took the last one                                                                           | Owner, managers             | Once                                                        |
 | A financial year was closed                                                                          | Owner, managers, accountant | Once                                                        |
 | Five wrong passwords or one-time codes locked an account                                             | Owner                       | Once per lock, with the address the last one came from      |
+| A manager's refund, void or discount waits for the owner                                             | Owner                       | Once per question                                           |
+| The owner said yes or no                                                                             | The person who asked        | Once                                                        |
 
 One sale that takes several products down makes one message with all of them. If the shelf was filled up
 again before the message was made, there is no message. The **Alerts** page is something else: it shows

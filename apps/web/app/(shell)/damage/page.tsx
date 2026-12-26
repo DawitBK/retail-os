@@ -3,7 +3,7 @@ import { Badge, Empty, PageHeader, Pager, Table, num, statusTone } from '@/compo
 import { formatDateTime, formatMoney, label } from '@/lib/format';
 import { MANAGERS, can } from '@/lib/roles';
 import { allPages, api, qs } from '@/lib/server-api';
-import type { Damage, Page, Product, User } from '@/lib/types';
+import type { Damage, Page, Product, Me } from '@/lib/types';
 import { ReportDamage } from './report-damage';
 
 export const metadata = { title: 'Damage and write-offs' };
@@ -14,8 +14,9 @@ export default async function DamagePage({
   searchParams: Promise<{ status?: string; offset?: string }>;
 }) {
   const sp = await searchParams;
-  const me = await api<User>('/me');
+  const me = await api<Me>('/me');
   const manager = can(me.role, MANAGERS);
+  const showCost = me.seesCosts;
   const [data, products] = await Promise.all([
     api<Page<Damage>>(`/damage${qs({ status: sp.status, offset: num(sp.offset), limit: 25 })}`),
     allPages<Product>('/products?status=ACTIVE&sort=name'),
@@ -52,7 +53,18 @@ export default async function DamagePage({
       {data.items.length === 0 ? (
         <Empty>No records.</Empty>
       ) : (
-        <Table head={['Number', 'Product', 'Kind', '>Qty', 'Cause', 'Status', '>Loss', '']}>
+        <Table
+          head={[
+            'Number',
+            'Product',
+            'Kind',
+            '>Qty',
+            'Cause',
+            'Status',
+            ...(showCost ? ['>Loss'] : []),
+            '',
+          ]}
+        >
           {data.items.map((d) => (
             <tr key={d.id}>
               <td className="td font-medium">{d.number}</td>
@@ -68,9 +80,11 @@ export default async function DamagePage({
               <td className="td">
                 <Badge tone={statusTone(d.status)}>{label(d.status)}</Badge>
               </td>
-              <td className="td text-right tabular-nums">
-                {d.lossMinor !== null ? formatMoney(d.lossMinor) : '–'}
-              </td>
+              {showCost ? (
+                <td className="td text-right tabular-nums">
+                  {d.lossMinor !== null ? formatMoney(d.lossMinor) : '–'}
+                </td>
+              ) : null}
               <td className="td">
                 {manager && d.status === 'PENDING' ? (
                   <div className="flex justify-end gap-2">

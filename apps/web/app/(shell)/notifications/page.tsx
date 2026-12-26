@@ -13,6 +13,8 @@ const TONE: Record<Notification['kind'], Tone> = {
   LOW_STOCK: 'warn',
   YEAR_CLOSED: 'info',
   ACCOUNT_LOCKED: 'bad',
+  APPROVAL_NEEDED: 'warn',
+  APPROVAL_DECIDED: 'info',
 };
 
 export default async function NotificationsPage({

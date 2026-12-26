@@ -128,6 +128,34 @@ describe('a request that is sent again after a lost answer', () => {
     const dropIt = await twice(manager, '/stock-audits', { productIds: [p.id] });
     await twice(manager, `/stock-audits/${dropIt.id}/cancel`);
 
+    // Above the limit the owner is asked, and asking twice is one question.
+    const dear = await twice(accountant, '/expenses', {
+      accountCode: '6000',
+      description: 'Rent',
+      amountMinor: 600_000,
+      paymentMethod: 'CASH',
+    });
+    const rent = await twice(accountant, '/expenses', {
+      accountCode: '6000',
+      description: 'Rent once more',
+      amountMinor: 700_000,
+      paymentMethod: 'CASH',
+    });
+    const ask = async (id: string) =>
+      (await send(manager, randomUUID(), `/expenses/${id}/void`, { reason: 'Paid twice' })).body
+        .approvalId as string;
+    const first = await ask(dear.id);
+    expect(await ask(dear.id)).toBe(first);
+    await twice(owner, `/approvals/${first}/approve`, {});
+    await twice(manager, `/expenses/${dear.id}/void`, { reason: 'Paid twice' });
+    await twice(owner, `/approvals/${await ask(rent.id)}/reject`, { note: 'That one is right' });
+
+    // The books hold no such sum, so both of these leave a difference to decide.
+    const wrong = await twice(cashier, '/cash-counts', { countedMinor: 987_654_321 });
+    await twice(owner, `/cash-counts/${wrong.id}/reject`, { note: 'A slip of the pen' });
+    const right = await twice(cashier, '/cash-counts', { countedMinor: 987_654_321 });
+    await twice(owner, `/cash-counts/${right.id}/accept`, {});
+
     const sku = `TWICE-${randomUUID().slice(0, 8)}`;
     await twice(owner, '/import/inventory', {
       content: `sku,name,type,category,price,quantity,unit_cost\n${sku},Pen,STATIONERY,Pens,10,5,4`,

@@ -17,6 +17,9 @@ export const REFRESH_COOKIE = cookieName('ros_refresh');
 /** Holds one single sign-on attempt, for ten minutes at most. */
 export const SSO_COOKIE = cookieName('ros_sso');
 
+/** On a computer that is a shared till: who signs in there is signed out sooner. */
+export const TILL_COOKIE = cookieName('ros_till');
+
 export const API_URL = process.env.API_URL ?? 'http://127.0.0.1:3000';
 
 /** Refresh tokens are rotated by the API; the cookie only has to outlive the API's own limit. */

@@ -21,6 +21,7 @@ import {
   AUTH_CONFIG,
   type AuthConfig,
   CHALLENGE_SECONDS,
+  SESSION_HOURS,
   type Principal,
   TokenService,
 } from '../common/auth.js';
@@ -50,6 +51,7 @@ import type {
   UpdateStaff,
   UserDto,
 } from './auth.contract.js';
+import { seesCosts, SHOP_RULES, type ShopRules } from '../common/shop-rules.js';
 import { now } from '../common/time.js';
 import { SecondFactorService } from './second-factor.service.js';
 import { weakness } from './weak-password.js';
@@ -124,6 +126,12 @@ const wrongCode = (status: 401 | 422) => {
 
 export const hashPassword = (password: string) => argon2.hash(password, ARGON2);
 
+/** What stays the same for as long as a session lasts, whichever token it is on. */
+type OpenSession = Pick<
+  typeof refreshTokens.$inferSelect,
+  'familyId' | 'method' | 'till' | 'endsAt'
+>;
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger('Auth');
@@ -133,6 +141,7 @@ export class AuthService {
     @Inject(TokenService) private readonly tokens: TokenService,
     @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
     @Inject(SecondFactorService) private readonly secondFactor: SecondFactorService,
+    @Inject(SHOP_RULES) private readonly rules: ShopRules,
   ) {}
 
   async login(input: Login): Promise<TokenPair | Challenge> {
@@ -165,13 +174,13 @@ export class AuthService {
       // The count of failures goes on: starting it again here would allow guessing codes without end.
       return {
         secondFactor: 'required',
-        challenge: await this.tokens.signChallenge(user.id, user.version),
+        challenge: await this.tokens.signChallenge(user.id, user.version, input.till),
         expiresIn: CHALLENGE_SECONDS,
       };
     }
     loginFailures.reset(input.email);
     await this.recordSignIn('auth.signed-in', user.id, user.id, { with: 'password' });
-    return this.issue(user, randomUUID(), 'password');
+    return this.issue(user, this.newSession(user, 'password', input.till));
   }
 
   /** The second half of a sign-in: the code that goes with a password given a moment ago. */
@@ -196,7 +205,7 @@ export class AuthService {
     }
     loginFailures.reset(user.email);
     await this.recordSignIn('auth.signed-in', user.id, user.id, { with: `password and ${kind}` });
-    return this.issue(user, randomUUID(), 'password and code');
+    return this.issue(user, this.newSession(user, 'password and code', claim.till));
   }
 
   async secondFactorStatus(principal: Principal) {
@@ -323,6 +332,7 @@ export class AuthService {
     email: string,
     subject: string,
     access?: SsoAccess,
+    till = false,
   ): Promise<TokenPair> {
     const role = access ? roleFromIdp(access.roles) : undefined;
     if (access && !role) {
@@ -400,7 +410,7 @@ export class AuthService {
       });
     }
     await this.recordSignIn('auth.signed-in', user.id, user.id, { with: 'single sign-on' });
-    return this.issue(user, randomUUID(), 'single sign-on');
+    return this.issue(user, this.newSession(user, 'single sign-on', till));
   }
 
   /**
@@ -445,7 +455,8 @@ export class AuthService {
         });
         return 'reuse';
       }
-      if (token.expiresAt.getTime() <= Date.now()) throw unauthorized('Refresh token has expired');
+      if (token.expiresAt <= now() || token.endsAt <= now())
+        throw unauthorized('Refresh token has expired');
       const [user] = await tx
         .select()
         .from(users)
@@ -455,7 +466,7 @@ export class AuthService {
         .update(refreshTokens)
         .set({ revokedAt: now() })
         .where(eq(refreshTokens.id, token.id));
-      return this.issue(user, token.familyId, token.method, tx);
+      return this.issue(user, token, tx);
     });
     if (outcome === 'reuse') throw unauthorized('Refresh token was already used; sign in again');
     return outcome;
@@ -518,7 +529,12 @@ export class AuthService {
       .from(users)
       .where(and(eq(users.id, principal.userId), isNull(users.deletedAt)));
     if (!row || !row.active) throw unauthorized('The account no longer exists');
-    return { ...toUserDto(row), mustDo: principal.mustDo ?? null };
+    return {
+      ...toUserDto(row),
+      mustDo: principal.mustDo ?? null,
+      sessionEndsAt: principal.sessionEndsAt!.toISOString(),
+      seesCosts: seesCosts(this.rules, row.role),
+    };
   }
 
   /** Change your own password; every session (refresh token) is revoked so a stolen one dies. */
@@ -694,6 +710,8 @@ export class AuthService {
         id: refreshTokens.familyId,
         startedAt: sql<string>`(select min(f.created_at) from refresh_tokens f where f.family_id = ${refreshTokens.familyId})`,
         lastUsedAt: refreshTokens.createdAt,
+        endsAt: refreshTokens.endsAt,
+        till: refreshTokens.till,
         method: refreshTokens.method,
         address: refreshTokens.address,
         device: refreshTokens.device,
@@ -714,6 +732,7 @@ export class AuthService {
         ...r,
         startedAt: new Date(r.startedAt).toISOString(),
         lastUsedAt: r.lastUsedAt.toISOString(),
+        endsAt: r.endsAt.toISOString(),
         current: r.id === viewer.sessionId,
       })),
     };
@@ -785,21 +804,30 @@ export class AuthService {
       );
   }
 
+  private newSession(user: UserRow, method: SignInMethod, till: boolean): OpenSession {
+    const atTill = till || user.role === 'cashier';
+    const hours = (this.config.sessionHours ?? SESSION_HOURS)[atTill ? 'till' : 'office'];
+    const endsAt = new Date(now().getTime() + hours * 60 * 60 * 1000);
+    return { familyId: randomUUID(), method, till: atTill, endsAt };
+  }
+
   private async issue(
     user: UserRow,
-    familyId: string,
-    method: SignInMethod,
+    { familyId, method, till, endsAt }: OpenSession,
     executor: Pick<Database, 'insert'> = this.db,
   ): Promise<TokenPair> {
     const refreshToken = newRefreshToken();
+    const unusedUntil = now().getTime() + this.config.refreshTtlSeconds * 1000;
     await executor.insert(refreshTokens).values({
       userId: user.id,
       familyId,
       tokenHash: sha256(refreshToken),
       method,
+      till,
+      endsAt,
       address: getClientAddress() ?? null,
       device: getClientDevice() ?? null,
-      expiresAt: new Date(Date.now() + this.config.refreshTtlSeconds * 1000),
+      expiresAt: new Date(Math.min(unusedUntil, endsAt.getTime())),
     });
     const accessToken = await this.tokens.signAccessToken({
       userId: user.id,

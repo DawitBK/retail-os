@@ -11,6 +11,8 @@ import {
   Query,
 } from '@nestjs/common';
 import { paginationQuerySchema, ZodValidationPipe, type Pagination } from '@retail/kit';
+import { forbidden } from '../common/errors.js';
+import { seesCosts, SHOP_RULES, type ShopRules } from '../common/shop-rules.js';
 import { CurrentUser, Roles, type Principal } from '../common/auth.js';
 import {
   createBrandSchema,
@@ -44,7 +46,10 @@ const MANAGERS = ['owner', 'manager'] as const;
 
 @Controller('api/v1')
 export class CatalogController {
-  constructor(@Inject(CatalogService) private readonly catalog: CatalogService) {}
+  constructor(
+    @Inject(CatalogService) private readonly catalog: CatalogService,
+    @Inject(SHOP_RULES) private readonly rules: ShopRules,
+  ) {}
 
   // ---- categories ----
 
@@ -150,7 +155,13 @@ export class CatalogController {
   // ---- products ----
 
   @Get('products')
-  listProducts(@Query(new ZodValidationPipe(listProductsQuerySchema)) q: ListProductsQuery) {
+  listProducts(
+    @CurrentUser() viewer: Principal,
+    @Query(new ZodValidationPipe(listProductsQuerySchema)) q: ListProductsQuery,
+  ) {
+    if (q.negativeMargin && !seesCosts(this.rules, viewer.role)) {
+      throw forbidden('Cashiers do not see what goods cost');
+    }
     return this.catalog.listProducts(q);
   }
 

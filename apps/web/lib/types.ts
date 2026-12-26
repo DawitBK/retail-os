@@ -55,9 +55,10 @@ export interface Product {
   sellingPriceMinor: number;
   minSellingPriceMinor: number | null;
   currentStock: number;
-  stockValueMinor: number;
+  /** The three about cost are empty for a cashier. */
+  stockValueMinor: number | null;
   wacMinor: number | null;
-  negativeMargin: boolean;
+  negativeMargin: boolean | null;
   reorderPoint: number;
   reorderQty: number;
   status: 'ACTIVE' | 'DISCONTINUED';
@@ -125,8 +126,9 @@ export interface Sale {
   subtotalMinor: number;
   discountMinor: number;
   totalMinor: number;
-  cogsMinor: number;
-  grossProfitMinor: number;
+  /** Both empty for a cashier. */
+  cogsMinor: number | null;
+  grossProfitMinor: number | null;
   paymentMethod: PaymentMethod;
   amountPaidMinor: number;
   changeGivenMinor: number;
@@ -175,7 +177,39 @@ export interface Alert {
 
 /** The signed-in person, with what they have to do before the rest of the application opens. */
 export interface Me extends User {
+  sessionEndsAt: string;
+  /** Whether cost prices and profit are filled in for this person. */
+  seesCosts: boolean;
   mustDo: 'change-password' | 'set-up-codes' | null;
+}
+
+export interface CashCount {
+  id: string;
+  number: string;
+  countedMinor: number;
+  /** These three are empty for a cashier. */
+  expectedMinor: number | null;
+  differenceMinor: number | null;
+  status: 'BALANCED' | 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'REPLACED' | null;
+  notes: string | null;
+  countedBy: { id: string; name: string };
+  decisionNote: string | null;
+  createdAt: string;
+}
+
+export interface Approval {
+  id: string;
+  kind: 'SALE_DISCOUNT' | 'SALE_RETURN' | 'SALE_VOID' | 'EXPENSE_VOID';
+  subjectId: string | null;
+  amountMinor: number;
+  summary: string;
+  reason: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'USED' | 'EXPIRED';
+  requestedBy: { id: string; name: string };
+  createdAt: string;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  goodUntil: string | null;
 }
 
 export interface SecondFactor {
@@ -188,6 +222,8 @@ export interface Session {
   id: string;
   startedAt: string;
   lastUsedAt: string;
+  endsAt: string;
+  till: boolean;
   method: 'password' | 'password and code' | 'single sign-on';
   address: string | null;
   device: string | null;
@@ -196,7 +232,13 @@ export interface Session {
 
 export interface Notification {
   id: string;
-  kind: 'LOW_STOCK' | 'OUT_OF_STOCK' | 'YEAR_CLOSED' | 'ACCOUNT_LOCKED';
+  kind:
+    | 'LOW_STOCK'
+    | 'OUT_OF_STOCK'
+    | 'YEAR_CLOSED'
+    | 'ACCOUNT_LOCKED'
+    | 'APPROVAL_NEEDED'
+    | 'APPROVAL_DECIDED';
   title: string;
   body: string;
   link: string;

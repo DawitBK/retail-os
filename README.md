@@ -10,17 +10,17 @@ but nothing in the rules is specific to one shop.
 
 ## What it does
 
-| Area          | Behaviour                                                                                                                                                                                                       |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Point of sale | prices every line from the catalogue, takes stock at cost, posts revenue and cost of goods sold together; cash, bank, mobile money and credit; change; manager-approved discounts                               |
-| Inventory     | stock and its value change only through immutable movements; weighted average cost; the last unit out takes the exact value left, so rounding never drifts                                                      |
-| Purchasing    | purchase orders, partial receipts, supplier payments; what is owed is exactly what has arrived and not been paid for                                                                                            |
-| Credit        | customer credit limits enforced under concurrency; payments against credit sales; what a customer owes is derived from the sales                                                                                |
-| Accounting    | chart of accounts, journal, ledgers with running balance, trial balance, profit and loss, balance sheet, expenses, opening balances                                                                             |
-| Insight       | alerts, dashboard, stock efficiency (turnover, days of inventory, GMROI), profit by group, cash flow statement, monthly trajectory, forecasts and purchase suggestions ([docs/analytics.md](docs/analytics.md)) |
-| Notifications | owner and managers hear once when a product reaches its reorder point or runs out, and everyone who works with the books when a year is closed ([docs/notifications.md](docs/notifications.md))                 |
-| Import        | catalogue and opening stock from a CSV file, all rows or none, with a dry run                                                                                                                                   |
-| Control       | roles owner, manager, accountant, cashier; audit trail; voids reverse instead of delete; nothing is recorded twice; one-time codes                                                                              |
+| Area          | Behaviour                                                                                                                                                                                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Point of sale | prices every line from the catalogue, takes stock at cost, posts revenue and cost of goods sold together; cash, bank, mobile money and credit; change; manager-approved discounts                                                                           |
+| Inventory     | stock and its value change only through immutable movements; weighted average cost; the last unit out takes the exact value left, so rounding never drifts                                                                                                  |
+| Purchasing    | purchase orders, partial receipts, supplier payments; what is owed is exactly what has arrived and not been paid for                                                                                                                                        |
+| Credit        | customer credit limits enforced under concurrency; payments against credit sales; what a customer owes is derived from the sales                                                                                                                            |
+| Accounting    | chart of accounts, journal, ledgers with running balance, trial balance, profit and loss, balance sheet, expenses, opening balances                                                                                                                         |
+| Insight       | alerts, dashboard, stock efficiency (turnover, days of inventory, GMROI), profit by group, cash flow statement, monthly trajectory, forecasts and purchase suggestions ([docs/analytics.md](docs/analytics.md))                                             |
+| Notifications | owner and managers hear once when a product reaches its reorder point or runs out, and everyone who works with the books when a year is closed ([docs/notifications.md](docs/notifications.md))                                                             |
+| Import        | catalogue and opening stock from a CSV file, all rows or none, with a dry run                                                                                                                                                                               |
+| Control       | roles owner, manager, accountant, cashier; audit trail; voids reverse instead of delete; nothing is recorded twice; one-time codes; the owner approves large refunds, voids and discounts; cash count at closing ([docs/shop-rules.md](docs/shop-rules.md)) |
 
 Money is integer minor units (santim), never a float.
 

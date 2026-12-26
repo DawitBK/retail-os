@@ -18,6 +18,9 @@ export const envSchema = baseEnvSchema.extend({
     .int()
     .min(3600)
     .default(60 * 60 * 24 * 14),
+  /** However much it is used, a session ends after this long: at a till (always for a cashier), and elsewhere. */
+  TILL_SESSION_HOURS: z.coerce.number().int().min(1).max(168).default(12),
+  OFFICE_SESSION_DAYS: z.coerce.number().int().min(1).max(90).default(7),
   /**
    * Owners and managers who sign in with a password must also use one-time codes: they set them up before
    * anything else opens. Off, each person may still turn them on. Single sign-on is left to its provider.
@@ -35,6 +38,25 @@ export const envSchema = baseEnvSchema.extend({
     .url({ protocol: /^https?$/, error: 'must be an absolute http or https URL' })
     .refine((value) => !value.endsWith('/'), 'must not end with a slash')
     .optional(),
+  /**
+   * A manager's refund, void or discount above this many birr waits for the owner's approval. 0 means every one,
+   * `off` means none. It becomes santim here.
+   */
+  OWNER_APPROVAL_ABOVE: z
+    .union([
+      z.literal('off').transform(() => null),
+      z.coerce
+        .number()
+        .int()
+        .min(0)
+        .max(1_000_000_000)
+        .transform((birr) => birr * 100),
+    ])
+    .default(5000 * 100),
+  /** Warn on the Alerts page when cash moved on an earlier day and was not counted since. */
+  CASH_COUNT_REMINDER: z.stringbool().default(true),
+  /** Cashiers see cost prices, stock values and the profit on a sale only when this is on. */
+  CASHIERS_SEE_COSTS: z.stringbool().default(false),
   /** How often the API looks for events to turn into notifications, in milliseconds; 0 turns that off in this process. */
   OUTBOX_POLL_MS: z.coerce
     .number()

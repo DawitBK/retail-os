@@ -1,9 +1,9 @@
 import { notFound } from 'next/navigation';
 import { Badge, PageHeader, Pager, Stat, Table, num } from '@/components/ui';
 import { formatDateTime, formatMoney, label } from '@/lib/format';
-import { MANAGERS, can } from '@/lib/roles';
+import { MANAGERS, WATCHERS, can } from '@/lib/roles';
 import { api, apiOrNull } from '@/lib/server-api';
-import type { Brand, Category, Page, Product, StockMovement, User } from '@/lib/types';
+import type { Brand, Category, Page, Product, StockMovement, Me } from '@/lib/types';
 import { EditProduct } from '../product-form';
 
 export const metadata = { title: 'Product' };
@@ -17,10 +17,11 @@ export default async function ProductPage({
 }) {
   const { id } = await params;
   const offset = num((await searchParams).offset);
-  const me = await api<User>('/me');
+  const me = await api<Me>('/me');
   const product = await apiOrNull<Product>(`/products/${id}`);
   if (!product) notFound();
-  const history = can(me.role, ['owner', 'manager', 'accountant'])
+  const showCost = me.seesCosts;
+  const history = can(me.role, WATCHERS)
     ? await apiOrNull<Page<StockMovement>>(`/products/${id}/movements?limit=20&offset=${offset}`)
     : null;
   const [categories, brands] = can(me.role, MANAGERS)
@@ -51,13 +52,17 @@ export default async function ProductPage({
           value={product.currentStock}
           hint={`Reorder at ${product.reorderPoint}`}
         />
-        <Stat
-          label="Average cost"
-          value={formatMoney(product.wacMinor)}
-          tone={product.negativeMargin ? 'bad' : undefined}
-          hint={product.negativeMargin ? 'Selling below cost' : undefined}
-        />
-        <Stat label="Stock value" value={formatMoney(product.stockValueMinor)} />
+        {showCost ? (
+          <>
+            <Stat
+              label="Average cost"
+              value={formatMoney(product.wacMinor)}
+              tone={product.negativeMargin ? 'bad' : undefined}
+              hint={product.negativeMargin ? 'Selling below cost' : undefined}
+            />
+            <Stat label="Stock value" value={formatMoney(product.stockValueMinor)} />
+          </>
+        ) : null}
       </div>
       {product.description ? (
         <p className="mt-4 max-w-prose text-sm text-muted">{product.description}</p>

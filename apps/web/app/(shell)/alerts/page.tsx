@@ -6,6 +6,11 @@ import type { Alert } from '@/lib/types';
 
 export const metadata = { title: 'Alerts' };
 
+const linkOf = (a: Alert) => {
+  if (a.productId) return `/products/${a.productId}`;
+  return a.type === 'DAMAGE_PENDING_APPROVAL' ? '/damage?status=PENDING' : '/cash-counts';
+};
+
 export default async function AlertsPage() {
   const { alerts, counts } = await api<{
     alerts: Alert[];
@@ -37,18 +42,9 @@ export default async function AlertsPage() {
                 {a.valueMinor !== null ? (
                   <div className="tabular-nums text-muted">{formatMoney(a.valueMinor)} tied up</div>
                 ) : null}
-                {a.productId ? (
-                  <Link
-                    className="text-brand hover:underline"
-                    href={
-                      a.type === 'DAMAGE_PENDING_APPROVAL'
-                        ? '/damage?status=PENDING'
-                        : `/products/${a.productId}`
-                    }
-                  >
-                    {a.type === 'DAMAGE_PENDING_APPROVAL' ? 'Review' : 'Open product'}
-                  </Link>
-                ) : null}
+                <Link className="text-brand hover:underline" href={linkOf(a)}>
+                  {a.productId ? 'Open product' : 'Review'}
+                </Link>
               </div>
             </li>
           ))}

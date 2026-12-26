@@ -4,7 +4,7 @@ import { Badge, PageHeader, Table, statusTone } from '@/components/ui';
 import { formatMoney, label } from '@/lib/format';
 import { MANAGERS, FLOOR, can } from '@/lib/roles';
 import { api, apiOrNull } from '@/lib/server-api';
-import type { Customer, Page, Sale, User } from '@/lib/types';
+import type { Customer, Page, Sale, Me } from '@/lib/types';
 import { SaleActions } from './sale-actions';
 
 export const metadata = { title: 'Sale' };
@@ -19,7 +19,7 @@ interface SaleReturn {
 
 export default async function SalePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const me = await api<User>('/me');
+  const me = await api<Me>('/me');
   const sale = await apiOrNull<Sale>(`/sales/${id}`);
   if (!sale) notFound();
   const customer = sale.customerId
@@ -55,7 +55,7 @@ export default async function SalePage({ params }: { params: Promise<{ id: strin
               <Fact k="Total" v={formatMoney(sale.totalMinor)} />
               <Fact k="Paid" v={formatMoney(sale.amountPaidMinor)} />
               <Fact k="Owed" v={formatMoney(sale.outstandingMinor)} />
-              {can(me.role, ['owner', 'manager', 'accountant']) ? (
+              {me.seesCosts ? (
                 <Fact k="Gross profit" v={formatMoney(sale.grossProfitMinor)} />
               ) : null}
             </div>

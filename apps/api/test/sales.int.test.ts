@@ -23,7 +23,8 @@ let stationery: string;
 let supplierId: string;
 
 beforeAll(async () => {
-  ctx = await startContext();
+  // The sales are rung up by a cashier, and these tests look at what they cost.
+  ctx = await startContext({ CASHIERS_SEE_COSTS: 'true' });
   team = await makeTeam(ctx);
   electronics = await makeCategory(ctx, team.manager, 'ELECTRONICS');
   stationery = await makeCategory(ctx, team.manager, 'STATIONERY');

@@ -20,6 +20,7 @@ export async function createApp(env: Env, options: AppOptions = {}): Promise<INe
         jwtSecret: env.JWT_SECRET,
         accessTtlSeconds: env.ACCESS_TOKEN_TTL_SECONDS,
         refreshTtlSeconds: env.REFRESH_TOKEN_TTL_SECONDS,
+        sessionHours: { till: env.TILL_SESSION_HOURS, office: env.OFFICE_SESSION_DAYS * 24 },
         requireSecondFactor: env.REQUIRE_SECOND_FACTOR,
         oidc:
           env.OIDC_ISSUER && env.OIDC_CLIENT_ID && env.OIDC_CLIENT_SECRET
@@ -31,7 +32,14 @@ export async function createApp(env: Env, options: AppOptions = {}): Promise<INe
               }
             : undefined,
       },
-      { pollMs: env.OUTBOX_POLL_MS },
+      {
+        outbox: { pollMs: env.OUTBOX_POLL_MS },
+        rules: {
+          cashiersSeeCosts: env.CASHIERS_SEE_COSTS,
+          ownerApprovalAboveMinor: env.OWNER_APPROVAL_ABOVE,
+          cashCountReminder: env.CASH_COUNT_REMINDER,
+        },
+      },
     ),
     { logger: env.NODE_ENV === 'test' ? false : ['error', 'warn'] },
   );

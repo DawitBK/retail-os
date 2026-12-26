@@ -8,12 +8,14 @@ import {
 import { z } from 'zod';
 import * as acc from './accounting/accounting.contract.js';
 import * as ana from './analytics/analytics.contract.js';
+import * as appr from './approvals/approvals.contract.js';
 import * as auth from './auth/auth.contract.js';
 import * as cat from './catalog/catalog.contract.js';
 import * as imp from './imports/import.contract.js';
 import { Public } from './common/auth.js';
 import { idempotencyHeaderSchema } from './common/idempotency.js';
 import * as notif from './notifications/notifications.contract.js';
+import * as cash from './operations/cash-counts.contract.js';
 import * as ops from './operations/operations.contract.js';
 import * as par from './parties/parties.contract.js';
 import * as per from './accounting/periods.contract.js';
@@ -577,6 +579,89 @@ export function openApiDocument(): Record<string, unknown> {
       ok: none,
     },
 
+    // approvals
+    {
+      access: 'managers',
+      method: 'get',
+      path: '/approvals',
+      id: 'listApprovals',
+      summary: 'What managers asked the owner (a manager sees their own)',
+      tag: 'approvals',
+      query: appr.listApprovalsQuerySchema,
+      ok: ok(appr.approvalPageSchema),
+    },
+    {
+      access: 'owner',
+      method: 'post',
+      path: '/approvals/{id}/approve',
+      id: 'approveRequest',
+      summary: 'Allow it once, within 24 hours',
+      tag: 'approvals',
+      headers: idempotencyHeaderSchema,
+      params: idParams,
+      body: appr.approveSchema,
+      ok: ok(appr.approvalSchema),
+    },
+    {
+      access: 'owner',
+      method: 'post',
+      path: '/approvals/{id}/reject',
+      id: 'rejectRequest',
+      summary: 'Refuse it, with a reason',
+      tag: 'approvals',
+      headers: idempotencyHeaderSchema,
+      params: idParams,
+      body: appr.rejectSchema,
+      ok: ok(appr.approvalSchema),
+    },
+
+    // cash counts
+    {
+      access: 'till',
+      method: 'post',
+      path: '/cash-counts',
+      id: 'countCash',
+      summary: 'Hand in the cash that was counted; a difference waits for the office',
+      tag: 'cash',
+      headers: idempotencyHeaderSchema,
+      body: cash.createCashCountSchema,
+      ok: created(cash.cashCountSchema),
+    },
+    {
+      access: 'staff',
+      method: 'get',
+      path: '/cash-counts',
+      id: 'listCashCounts',
+      summary: 'List cash counts (cashiers see their own, without the difference)',
+      tag: 'cash',
+      query: cash.listCashCountsQuerySchema,
+      ok: ok(cash.cashCountPageSchema),
+    },
+    {
+      access: 'managers',
+      method: 'post',
+      path: '/cash-counts/{id}/accept',
+      id: 'acceptCashDifference',
+      summary: 'Book the difference; above the limit only the owner can',
+      tag: 'cash',
+      headers: idempotencyHeaderSchema,
+      params: idParams,
+      body: ops.decideDamageSchema,
+      ok: ok(cash.cashCountSchema),
+    },
+    {
+      access: 'managers',
+      method: 'post',
+      path: '/cash-counts/{id}/reject',
+      id: 'rejectCashCount',
+      summary: 'The count was wrong: book nothing and count again',
+      tag: 'cash',
+      headers: idempotencyHeaderSchema,
+      params: idParams,
+      body: ops.rejectDamageSchema,
+      ok: ok(cash.cashCountSchema),
+    },
+
     // sales
     {
       access: 'till',
@@ -898,17 +983,17 @@ export function openApiDocument(): Record<string, unknown> {
       ok: created(ops.damageSchema),
     },
     {
-      access: 'bookkeepers',
+      access: 'staff',
       method: 'get',
       path: '/damage',
       id: 'listDamage',
-      summary: 'List damage reports',
+      summary: 'List damage reports (cashiers see their own)',
       tag: 'damage',
       query: ops.listDamageQuerySchema,
       ok: ok(ops.damagePageSchema),
     },
     {
-      access: 'bookkeepers',
+      access: 'staff',
       method: 'get',
       path: '/damage/{id}',
       id: 'getDamage',
@@ -954,7 +1039,7 @@ export function openApiDocument(): Record<string, unknown> {
       ok: created(ops.auditSchema),
     },
     {
-      access: 'bookkeepers',
+      access: 'staff',
       method: 'get',
       path: '/stock-audits',
       id: 'listStockAudits',
@@ -964,7 +1049,7 @@ export function openApiDocument(): Record<string, unknown> {
       ok: ok(ops.auditPageSchema),
     },
     {
-      access: 'bookkeepers',
+      access: 'staff',
       method: 'get',
       path: '/stock-audits/{id}',
       id: 'getStockAudit',

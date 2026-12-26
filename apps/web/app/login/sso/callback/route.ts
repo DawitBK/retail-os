@@ -5,6 +5,7 @@ import { safeNext } from '@/lib/safe-path';
 import {
   API_URL,
   SSO_COOKIE,
+  TILL_COOKIE,
   accessCookie,
   clearedCookie,
   refreshCookie,
@@ -51,6 +52,7 @@ export async function GET(request: NextRequest) {
         codeVerifier: flow.verifier,
         nonce: flow.nonce,
         redirectUri: `${origin}/login/sso/callback`,
+        till: request.cookies.has(TILL_COOKIE),
       }),
       cache: 'no-store',
     });

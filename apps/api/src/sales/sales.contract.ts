@@ -14,7 +14,7 @@ export const saleItemSchema = z.object({
   unitPriceMinor: z.number().int().min(0),
   discountMinor: z.number().int().min(0),
   lineTotalMinor: z.number().int().min(0),
-  lineCogsMinor: z.number().int().min(0),
+  lineCogsMinor: z.number().int().min(0).nullable().describe('Empty for a cashier'),
 });
 
 export const saleSchema = z.object({
@@ -26,8 +26,12 @@ export const saleSchema = z.object({
   subtotalMinor: z.number().int().min(0),
   discountMinor: z.number().int().min(0),
   totalMinor: z.number().int().min(0),
-  cogsMinor: z.number().int().min(0),
-  grossProfitMinor: z.number().int().describe('Total minus cost of goods sold (can be negative)'),
+  cogsMinor: z.number().int().min(0).nullable().describe('Empty for a cashier'),
+  grossProfitMinor: z
+    .number()
+    .int()
+    .nullable()
+    .describe('Total minus cost of goods sold (can be negative). Empty for a cashier'),
   paymentMethod: z.enum(PAYMENT_METHODS),
   amountPaidMinor: z.number().int().min(0),
   changeGivenMinor: z.number().int().min(0),

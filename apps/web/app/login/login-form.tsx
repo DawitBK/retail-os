@@ -2,15 +2,15 @@
 
 import { useActionState, useState } from 'react';
 import { Notice } from '@/components/ui';
-import { signIn, type LoginState } from './actions';
+import { setTill, signIn, type LoginState } from './actions';
 
 /** One step for most people, two for those with one-time codes. */
-export function LoginForm({ next }: { next?: string }) {
+export function LoginForm({ next, till }: { next?: string; till: boolean }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(signIn, {});
   return (
     <form action={action} className="card space-y-4 p-5">
       <input type="hidden" name="next" value={next ?? ''} />
-      {state.challenge ? <CodeStep challenge={state.challenge} /> : <PasswordStep />}
+      {state.challenge ? <CodeStep challenge={state.challenge} /> : <PasswordStep till={till} />}
       {state.error ? <Notice tone="bad">{state.error}</Notice> : null}
       <button className="btn btn-primary w-full" disabled={pending}>
         {pending ? 'Signing in…' : 'Sign in'}
@@ -19,7 +19,7 @@ export function LoginForm({ next }: { next?: string }) {
   );
 }
 
-function PasswordStep() {
+function PasswordStep({ till }: { till: boolean }) {
   return (
     <>
       <label className="block text-sm">
@@ -42,6 +42,14 @@ function PasswordStep() {
           autoComplete="current-password"
           required
         />
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          defaultChecked={till}
+          onChange={(e) => void setTill(e.target.checked)}
+        />
+        This computer is a shared till
       </label>
     </>
   );
