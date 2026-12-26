@@ -87,6 +87,13 @@ export const users = pgTable(
     id: id(),
     email: text('email').notNull(),
     passwordHash: text('password_hash').notNull(),
+    /**
+     * Set while the password is one that somebody else chose (a new account, or a reset by the owner): it only serves
+     * to choose an own one, and only until this moment.
+     */
+    temporaryPasswordUntil: timestamp('temporary_password_until', { withTimezone: true }),
+    /** Since when a one-time code is asked for after the password; empty means it is not. */
+    secondFactorSince: timestamp('second_factor_since', { withTimezone: true }),
     firstName: text('first_name').notNull(),
     lastName: text('last_name').notNull(),
     role: text('role', { enum: ROLES }).notNull().default('cashier'),
@@ -112,7 +119,14 @@ export const users = pgTable(
   ],
 );
 
-/** One row per issued refresh token; only the SHA-256 of the token is stored. */
+/** How a session was opened. */
+export const SIGN_IN_METHODS = ['password', 'password and code', 'single sign-on'] as const;
+export type SignInMethod = (typeof SIGN_IN_METHODS)[number];
+
+/**
+ * One row per issued refresh token; only the SHA-256 of the token is stored. The tokens of one session share a
+ * family, and the one that is not revoked is the session as it is now.
+ */
 export const refreshTokens = pgTable(
   'refresh_tokens',
   {
@@ -124,6 +138,9 @@ export const refreshTokens = pgTable(
     tokenHash: text('token_hash').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    method: text('method', { enum: SIGN_IN_METHODS }).notNull().default('password'),
+    address: text('address'),
+    device: text('device'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -131,6 +148,32 @@ export const refreshTokens = pgTable(
     index('refresh_tokens_family_idx').on(t.familyId),
     index('refresh_tokens_user_idx').on(t.userId),
   ],
+);
+
+/** What an authenticator app and this server share, encrypted with a key that is not in the database. */
+export const secondFactors = pgTable('second_factors', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  secret: text('secret').notNull(),
+  /** The half minute of the last code that was used: none from then or before counts again. */
+  lastStep: integer('last_step').notNull().default(0),
+  createdAt: createdAt(),
+});
+
+/** For the day the phone is gone. Each works once; only its SHA-256 is stored. */
+export const recoveryCodes = pgTable(
+  'recovery_codes',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    codeHash: text('code_hash').notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('recovery_codes_user_hash_uq').on(t.userId, t.codeHash)],
 );
 
 // ---------------------------------------------------------------- catalog
@@ -937,6 +980,8 @@ export const auditLog = pgTable(
     before: jsonb('before'),
     after: jsonb('after'),
     requestId: text('request_id'),
+    /** Where the request came from; empty for what the system did by itself. */
+    address: text('address'),
     createdAt: createdAt(),
   },
   (t) => [index('audit_log_entity_idx').on(t.entityType, t.entityId)],
@@ -982,7 +1027,12 @@ export const outboxEvents = pgTable(
   ],
 );
 
-export const NOTIFICATION_KINDS = ['LOW_STOCK', 'OUT_OF_STOCK', 'YEAR_CLOSED'] as const;
+export const NOTIFICATION_KINDS = [
+  'LOW_STOCK',
+  'OUT_OF_STOCK',
+  'YEAR_CLOSED',
+  'ACCOUNT_LOCKED',
+] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /** Something that happened and that a person should know, one row per person. Made by the outbox dispatcher. */
@@ -1007,7 +1057,7 @@ export const notifications = pgTable(
   (t) => [
     check(
       'notifications_kind_valid',
-      sql`${t.kind} in ('LOW_STOCK', 'OUT_OF_STOCK', 'YEAR_CLOSED')`,
+      sql`${t.kind} in ('LOW_STOCK', 'OUT_OF_STOCK', 'YEAR_CLOSED', 'ACCOUNT_LOCKED')`,
     ),
     check('notifications_link_local', sql`${t.link} ~ '^/([^/]|$)'`),
     // One per person per event: an event that is handled twice cannot tell anyone twice.

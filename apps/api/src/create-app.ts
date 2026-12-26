@@ -20,6 +20,7 @@ export async function createApp(env: Env, options: AppOptions = {}): Promise<INe
         jwtSecret: env.JWT_SECRET,
         accessTtlSeconds: env.ACCESS_TOKEN_TTL_SECONDS,
         refreshTtlSeconds: env.REFRESH_TOKEN_TTL_SECONDS,
+        requireSecondFactor: env.REQUIRE_SECOND_FACTOR,
         oidc:
           env.OIDC_ISSUER && env.OIDC_CLIENT_ID && env.OIDC_CLIENT_SECRET
             ? {

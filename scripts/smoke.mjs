@@ -9,7 +9,7 @@
  * Needs `pnpm build` first. The database name must end in `_smoke`; it is dropped and recreated.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -28,6 +28,8 @@ const API = `http://127.0.0.1:${API_PORT}`;
 const WEB = `http://127.0.0.1:${WEB_PORT}`;
 const OWNER = { email: 'owner@smoke.test', password: 'a long smoke passphrase' };
 const CASHIER = { email: 'cashier@smoke.test', password: 'another long smoke passphrase' };
+
+const FIRST_PASSWORD = 'a first smoke passphrase';
 
 const children = [];
 let failures = 0;
@@ -174,6 +176,18 @@ const sessionFor = async (creds) => {
   return r.json;
 };
 
+/** What an authenticator app shows now for this secret. */
+function authenticator(secret) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bits = [...secret].map((ch) => alphabet.indexOf(ch).toString(2).padStart(5, '0')).join('');
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const number = mac.readUInt32BE(mac[19] & 15) & 0x7fffffff;
+  return String(number % 1_000_000).padStart(6, '0');
+}
+
 async function main() {
   process.stdout.write(`Smoke test against ${dbName}\n`);
   await recreateDatabase();
@@ -211,8 +225,13 @@ async function main() {
   const login = await anon.get('/login');
   check('the sign-in page is public', login.status === 200 && login.text.includes('Sign in'));
   check(
-    'every page forbids framing and foreign base addresses',
-    /frame-ancestors 'none'/.test(login.res.headers.get('content-security-policy') ?? ''),
+    'every script of a page carries the nonce its policy asks for',
+    (() => {
+      const policy = login.res.headers.get('content-security-policy') ?? '';
+      const nonce = /'nonce-([^']+)' 'strict-dynamic'/.exec(policy)?.[1];
+      const scripts = login.text.match(/<script\b[^>]*>/g) ?? [];
+      return Boolean(nonce) && scripts.length > 0 && scripts.every((s) => s.includes(nonce));
+    })(),
   );
   const guarded = await anon.get('/till');
   check(
@@ -225,11 +244,11 @@ async function main() {
 
   // --- the owner's session: only the refresh cookie survives, the proxy renews the rest
   const owner = await sessionFor(OWNER);
-  const o = browser({ ros_refresh: owner.refreshToken });
+  const o = browser({ '__Host-ros_refresh': owner.refreshToken });
   const home = await o.get('/');
   check(
     'an expired access token is renewed by the proxy',
-    home.status === 200 && o.jar.has('ros_access'),
+    home.status === 200 && o.jar.has('__Host-ros_access'),
     `${home.status}`,
   );
   check('the dashboard renders', home.text.includes('Sales today'));
@@ -344,18 +363,45 @@ async function main() {
   // --- a cashier is not a manager
   const staff = await o.bff('POST', '/staff', {
     ...CASHIER,
+    password: FIRST_PASSWORD,
     firstName: 'Cash',
     lastName: 'Ier',
     role: 'cashier',
   });
   check('the owner creates a cashier', staff.status === 201, JSON.stringify(staff.json));
+  const firstSession = await sessionFor({ ...CASHIER, password: FIRST_PASSWORD });
+  const f = browser({ '__Host-ros_refresh': firstSession.refreshToken });
+  const fTill = await f.get('/till');
+  check(
+    'a first password opens nothing but the page to choose an own one',
+    fTill.text.includes('/setup') || fTill.location?.endsWith('/setup'),
+    `${fTill.status} ${fTill.location}`,
+  );
+  const setup = await f.get('/setup');
+  check(
+    'that page renders',
+    setup.status === 200 && setup.text.includes('Choose your own password'),
+  );
+  const chosen = await f.bff('POST', '/me/password', {
+    currentPassword: FIRST_PASSWORD,
+    newPassword: CASHIER.password,
+  });
+  check('the cashier chooses an own password', chosen.status === 204, `${chosen.status}`);
   const cashierSession = await sessionFor(CASHIER);
-  const c = browser({ ros_refresh: cashierSession.refreshToken });
+  const c = browser({ '__Host-ros_refresh': cashierSession.refreshToken });
   const cHome = await c.get('/');
   check(
     'a cashier landing on the dashboard is sent to the till',
     cHome.status === 307 && cHome.location?.endsWith('/till'),
     `${cHome.status} ${cHome.location}`,
+  );
+  const cAccount = await c.get('/account');
+  check(
+    'the account page lists where the cashier is signed in',
+    cAccount.status === 200 &&
+      cAccount.text.includes('Where you are signed in') &&
+      cAccount.text.includes('This one'),
+    `${cAccount.status}`,
   );
   const cStaff = await c.get('/staff');
   check('a cashier cannot open staff', cStaff.status === 307, `${cStaff.status}`);
@@ -387,6 +433,28 @@ async function main() {
     { 'idempotency-key': 'smoke-sale-3' },
   );
   check('a cashier cannot change the price', cDiscount.status === 403, `${cDiscount.status}`);
+
+  const codes = await c.bff('POST', '/me/second-factor/start', { password: CASHIER.password });
+  const onNow = await c.bff('POST', '/me/second-factor/confirm', {
+    code: authenticator(codes.json?.secret ?? ''),
+  });
+  check(
+    'one-time codes can be set up',
+    onNow.json?.recoveryCodes?.length === 8,
+    `${codes.status} ${onNow.status}`,
+  );
+  const half = await sessionFor(CASHIER);
+  check('then the password alone gives no session', !!half.challenge && !half.accessToken);
+  const [recovery, another] = onNow.json?.recoveryCodes ?? [];
+  const whole = await api('POST', '/auth/second-factor', {
+    body: { challenge: half.challenge, code: recovery },
+  });
+  check('and a recovery code finishes the sign-in', whole.status === 200, `${whole.status}`);
+  const offAgain = await c.bff('POST', '/me/second-factor/off', {
+    password: CASHIER.password,
+    code: another,
+  });
+  check('they go off with the password and a code', offAgain.status === 204, `${offAgain.status}`);
 }
 
 try {

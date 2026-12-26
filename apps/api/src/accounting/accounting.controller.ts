@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
 import { ZodValidationPipe } from '@retail/kit';
+import { Once, type OnceKey } from '../common/idempotency.js';
 import { CurrentUser, Roles, type Principal } from '../common/auth.js';
 import {
   asOfQuerySchema,
@@ -82,8 +83,9 @@ export class AccountingController {
   openBooks(
     @CurrentUser() actor: Principal,
     @Body(new ZodValidationPipe(openingBalanceSchema)) body: OpeningBalance,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.accounting.openBooks(actor, body);
+    return this.accounting.openBooks(actor, body, once);
   }
 
   // ---- expenses ----
@@ -93,8 +95,9 @@ export class AccountingController {
   createExpense(
     @CurrentUser() actor: Principal,
     @Body(new ZodValidationPipe(createExpenseSchema)) body: CreateExpense,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.accounting.createExpense(actor, body);
+    return this.accounting.createExpense(actor, body, once);
   }
 
   @Roles(...BOOKKEEPERS)
@@ -117,7 +120,8 @@ export class AccountingController {
     @CurrentUser() actor: Principal,
     @Param(idParams) p: { id: string },
     @Body(new ZodValidationPipe(voidExpenseSchema)) body: VoidExpense,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.accounting.voidExpense(actor, p.id, body);
+    return this.accounting.voidExpense(actor, p.id, body, once);
   }
 }

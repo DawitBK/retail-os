@@ -7,6 +7,7 @@ import {
   settlementAccount,
   type JournalLineInput,
 } from '../accounting/ledger.js';
+import { runOnce, type OnceKey } from '../common/idempotency.js';
 import { recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
 import { businessDate, now } from '../common/time.js';
@@ -69,8 +70,9 @@ export class PurchaseReturnsService {
     actor: Principal,
     purchaseId: string,
     input: CreatePurchaseReturn,
+    once?: OnceKey,
   ): Promise<PurchaseReturnDto> {
-    return this.db.transaction(async (tx) => {
+    return runOnce(this.db, once, async (tx) => {
       const [purchase] = await tx
         .select()
         .from(purchases)

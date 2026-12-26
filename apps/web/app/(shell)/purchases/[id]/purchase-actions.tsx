@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { Field, Modal, useMutation } from '@/components/form';
 import { Notice } from '@/components/ui';
-import { newIdempotencyKey } from '@/lib/client-api';
 import { formatMoney, label, parseMoney, toInput } from '@/lib/format';
 import type { Purchase, SettlementMethod } from '@/lib/types';
 
@@ -94,14 +93,10 @@ export function PayPurchase({ purchase }: { purchase: Purchase }) {
           onSubmit={async (e) => {
             e.preventDefault();
             if (minor === null || minor <= 0) return;
-            const r = await m.run(
-              'POST',
-              `/purchases/${purchase.id}/payments`,
-              { amountMinor: minor, method },
-              {
-                headers: { 'idempotency-key': newIdempotencyKey() },
-              },
-            );
+            const r = await m.run('POST', `/purchases/${purchase.id}/payments`, {
+              amountMinor: minor,
+              method,
+            });
             if (r.ok) setOpen(false);
           }}
         >

@@ -1,5 +1,6 @@
 import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
 import { ZodValidationPipe } from '@retail/kit';
+import { Once, type OnceKey } from '../common/idempotency.js';
 import { CurrentUser, Roles, type Principal } from '../common/auth.js';
 import { importInventorySchema, type ImportInventory } from './import.contract.js';
 import { ImportService } from './import.service.js';
@@ -15,7 +16,8 @@ export class ImportController {
   importInventory(
     @CurrentUser() actor: Principal,
     @Body(new ZodValidationPipe(importInventorySchema)) body: ImportInventory,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.imports.importInventory(actor, body);
+    return this.imports.importInventory(actor, body, once);
   }
 }

@@ -12,7 +12,7 @@ import {
 } from '../accounting/ledger.js';
 import { recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
-import { runIdempotent, type Outcome } from '../common/idempotency.js';
+import { runOnce, type OnceKey } from '../common/idempotency.js';
 import { businessDate, getBusinessTimezone, now } from '../common/time.js';
 import { DB, type Database, type Tx } from '../db/db.module.js';
 import {
@@ -95,12 +95,8 @@ export class SalesService {
    * transaction. Products are locked in id order so concurrent tills cannot deadlock, and stock
    * is checked while the rows are locked, so two tills can never both sell the last unit.
    */
-  async create(
-    actor: Principal,
-    input: CreateSale,
-    key: string | undefined,
-  ): Promise<Outcome<SaleDto>> {
-    return runIdempotent(this.db, actor.userId, key, input, async (tx) => {
+  async create(actor: Principal, input: CreateSale, once?: OnceKey): Promise<SaleDto> {
+    return runOnce(this.db, once, async (tx) => {
       const ids = input.items.map((i) => i.productId);
       if (new Set(ids).size !== ids.length) {
         throw unprocessable('duplicate-product', 'A product appears twice', 'Combine the lines');
@@ -301,7 +297,7 @@ export class SalesService {
         after: body,
       });
       await enqueue(tx, 'sale.completed', { saleId, number, totalMinor: total });
-      return { status: 201, body };
+      return body;
     });
   }
 
@@ -366,8 +362,8 @@ export class SalesService {
   }
 
   /** Undo a sale completely: the stock goes back at the cost it left at, and the books are reversed. */
-  async void(actor: Principal, id: string, input: VoidSale): Promise<SaleDto> {
-    return this.db.transaction(async (tx) => {
+  async void(actor: Principal, id: string, input: VoidSale, once?: OnceKey): Promise<SaleDto> {
+    return runOnce(this.db, once, async (tx) => {
       const [sale] = await tx.select().from(sales).where(eq(sales.id, id)).for('update');
       if (!sale) throw notFound(`Sale ${id} does not exist`);
       if (sale.status === 'VOIDED') throw conflict('sale-already-voided', 'Sale is already voided');
@@ -444,8 +440,9 @@ export class SalesService {
     actor: Principal,
     saleId: string,
     input: CreateReceipt,
+    once?: OnceKey,
   ): Promise<ReceiptDto> {
-    return this.db.transaction(async (tx) => {
+    return runOnce(this.db, once, async (tx) => {
       const [sale] = await tx.select().from(sales).where(eq(sales.id, saleId)).for('update');
       if (!sale || (actor.role === 'cashier' && sale.createdBy !== actor.userId)) {
         throw notFound(`Sale ${saleId} does not exist`);

@@ -15,7 +15,12 @@ export function clientIpFrom(h: { get(name: string): string | null }): string | 
     .at(-1);
 }
 
-export function forwardedFor(h: { get(name: string): string | null }): Record<string, string> {
+export function callerHeaders(h: { get(name: string): string | null }): Record<string, string> {
   const ip = clientIpFrom(h);
-  return ip ? { 'x-forwarded-for': ip } : {};
+  // The browser's name, so that a person recognises a session as theirs.
+  const device = h.get('user-agent');
+  return {
+    ...(ip ? { 'x-forwarded-for': ip } : {}),
+    ...(device ? { 'user-agent': device } : {}),
+  };
 }

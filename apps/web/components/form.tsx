@@ -77,12 +77,12 @@ export function useMutation() {
     method: 'POST' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
-    options: { headers?: Record<string, string>; refresh?: boolean } = {},
+    options: { refresh?: boolean } = {},
   ): Promise<CallResult<T>> {
     setBusy(true);
     setError(null);
     setFieldErrors({});
-    const result = await call<T>(method, path, body, options.headers);
+    const result = await call<T>(method, path, body);
     setBusy(false);
     if (!result.ok) {
       setError(result.message ?? 'Something went wrong');

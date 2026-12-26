@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { conflict, notFound, toPage, unprocessable } from '@retail/kit';
 import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { ACCOUNT, postJournalEntry, settlementAccount } from '../accounting/ledger.js';
+import { runOnce, type OnceKey } from '../common/idempotency.js';
 import { recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
 import { businessDate, now } from '../common/time.js';
@@ -67,8 +68,8 @@ async function enqueue(tx: Tx, topic: string, payload: Record<string, unknown>):
 export class PurchasesService {
   constructor(@Inject(DB) private readonly db: Database) {}
 
-  async create(actor: Principal, input: CreatePurchase): Promise<PurchaseDto> {
-    return this.db.transaction(async (tx) => {
+  async create(actor: Principal, input: CreatePurchase, once?: OnceKey): Promise<PurchaseDto> {
+    return runOnce(this.db, once, async (tx) => {
       const [supplier] = await tx
         .select({ id: suppliers.id })
         .from(suppliers)
@@ -160,8 +161,13 @@ export class PurchasesService {
    * Receive goods. Stock comes in at the order's unit cost (the weighted average moves with it),
    * and we now owe the supplier for exactly what arrived: debit inventory, credit payables.
    */
-  async receive(actor: Principal, id: string, input: ReceivePurchase): Promise<PurchaseDto> {
-    return this.db.transaction(async (tx) => {
+  async receive(
+    actor: Principal,
+    id: string,
+    input: ReceivePurchase,
+    once?: OnceKey,
+  ): Promise<PurchaseDto> {
+    return runOnce(this.db, once, async (tx) => {
       const purchase = await this.lock(tx, id);
       if (purchase.status === 'CANCELLED' || purchase.status === 'RECEIVED') {
         throw conflict(
@@ -255,8 +261,8 @@ export class PurchasesService {
   }
 
   /** Cancel an order nothing has arrived for. */
-  async cancel(actor: Principal, id: string): Promise<PurchaseDto> {
-    return this.db.transaction(async (tx) => {
+  async cancel(actor: Principal, id: string, once?: OnceKey): Promise<PurchaseDto> {
+    return runOnce(this.db, once, async (tx) => {
       const purchase = await this.lock(tx, id);
       if (purchase.status !== 'ORDERED') {
         throw conflict(
@@ -286,8 +292,9 @@ export class PurchasesService {
     actor: Principal,
     id: string,
     input: CreateSupplierPayment,
+    once?: OnceKey,
   ): Promise<SupplierPaymentDto> {
-    return this.db.transaction(async (tx) => {
+    return runOnce(this.db, once, async (tx) => {
       const purchase = await this.lock(tx, id);
       const owed = purchase.receivedValueMinor - purchase.paidMinor;
       if (input.amountMinor > owed) {

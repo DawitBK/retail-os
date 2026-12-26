@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { EntityButton } from '@/components/entity-form';
 import type { FieldDef } from '@/components/entity-form';
@@ -24,7 +25,7 @@ const NEW: FieldDef[] = [
     kind: 'password',
     required: true,
     createOnly: true,
-    hint: 'At least 12 characters. They can change it after signing in.',
+    hint: 'At least 12 characters, for the first sign-in only: they choose their own then. It works for 7 days.',
   },
 ];
 const EDIT: FieldDef[] = [
@@ -46,7 +47,7 @@ const EDIT: FieldDef[] = [
     label: 'New password',
     kind: 'password',
     keepIfEmpty: true,
-    hint: 'Leave empty to keep the current one',
+    hint: 'Leave empty to keep the current one. They choose their own at the next sign-in.',
   },
 ];
 
@@ -89,11 +90,22 @@ export default async function StaffPage({
                 <Badge tone={u.role === 'owner' ? 'info' : 'neutral'}>{label(u.role)}</Badge>
               </td>
               <td className="td">
-                {u.active ? <Badge tone="good">Active</Badge> : <Badge tone="bad">Disabled</Badge>}
+                {!u.active ? (
+                  <Badge tone="bad">Disabled</Badge>
+                ) : u.awaitingSetup ? (
+                  <Badge tone="warn">First password</Badge>
+                ) : (
+                  <Badge tone="good">Active</Badge>
+                )}
               </td>
               <td className="td">{formatDate(u.createdAt)}</td>
               <td className="td text-right">
-                <EntityForm2 user={u} />
+                <span className="inline-flex gap-2">
+                  <Link className="btn" href={`/staff/${u.id}`}>
+                    Sign-in
+                  </Link>
+                  <EntityForm2 user={u} />
+                </span>
               </td>
             </tr>
           ))}

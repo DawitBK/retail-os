@@ -8,6 +8,7 @@ import {
   settlementAccount,
   type JournalLineInput,
 } from '../accounting/ledger.js';
+import { runOnce, type OnceKey } from '../common/idempotency.js';
 import { recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
 import { businessDate } from '../common/time.js';
@@ -74,8 +75,13 @@ export class ReturnsService {
    * reversed); scrap does not, because the cost of a sale that is never recovered stays a cost.
    * If the customer still owed money on the sale, the refund first cancels that debt.
    */
-  async create(actor: Principal, saleId: string, input: CreateReturn): Promise<SaleReturnDto> {
-    return this.db.transaction(async (tx) => {
+  async create(
+    actor: Principal,
+    saleId: string,
+    input: CreateReturn,
+    once?: OnceKey,
+  ): Promise<SaleReturnDto> {
+    return runOnce(this.db, once, async (tx) => {
       const [sale] = await tx.select().from(sales).where(eq(sales.id, saleId)).for('update');
       if (!sale) throw notFound(`Sale ${saleId} does not exist`);
       if (sale.status !== 'COMPLETED') {

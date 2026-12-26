@@ -45,8 +45,13 @@ async function seed(date: string, description: string, lines: [string, number, n
   }
 }
 
-const closeYear = (year: number, who = team.owner) =>
-  ctx.http().post('/api/v1/accounting/close-year').set(who.auth).send({ year });
+const closeYear = (year: number, who = team.owner, key: string = randomUUID()) =>
+  ctx
+    .http()
+    .post('/api/v1/accounting/close-year')
+    .set(who.auth)
+    .set('Idempotency-Key', key)
+    .send({ year });
 
 async function postedLines(referenceType: string) {
   const { rows } = await ctx.pool.query(
@@ -90,8 +95,11 @@ describe('closing a financial year', () => {
       ['3000', 0, 30_000],
     ]);
 
-    const r = await closeYear(2019);
+    const r = await closeYear(2019, team.owner, 'close-2019');
     expect(r.status).toBe(201);
+    // Sent again because the answer was lost: the same answer, not "already closed".
+    const again = await closeYear(2019, team.owner, 'close-2019');
+    expect([again.status, again.body]).toEqual([201, r.body]);
     expect(r.body).toMatchObject({
       fiscalYear: 2019,
       closedThrough: '2019-12-31',

@@ -4,6 +4,7 @@ import { AUTH_CONFIG, AuthGuard, TokenService, type AuthConfig } from '../common
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { OidcService } from './oidc.service.js';
+import { SecondFactorService } from './second-factor.service.js';
 
 @Global()
 @Module({})
@@ -16,6 +17,7 @@ export class AuthModule {
         { provide: AUTH_CONFIG, useValue: config },
         TokenService,
         AuthService,
+        SecondFactorService,
         OidcService,
         // Every route requires a valid token unless it is marked @Public().
         { provide: APP_GUARD, useClass: AuthGuard },

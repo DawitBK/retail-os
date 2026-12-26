@@ -26,13 +26,14 @@ export interface Session {
 
 export type StaffRole = 'owner' | 'manager' | 'accountant' | 'cashier';
 
-export async function startContext(): Promise<TestContext> {
+export async function startContext(settings: Record<string, string> = {}): Promise<TestContext> {
   const env = parseEnv(envSchema, {
     ...process.env,
     NODE_ENV: 'test',
     JWT_SECRET: 'test-secret-test-secret-test-secret-123456',
     // Tests dispatch when they mean to, not whenever a timer fires.
     OUTBOX_POLL_MS: '0',
+    ...settings,
   });
   const app = await createApp(env);
   const pool = new pg.Pool({ connectionString: process.env['DATABASE_URL'], max: 3 });
@@ -217,3 +218,10 @@ export const TODAY_RANGE = (): string => {
   const to = new Date(d.getTime() + 3 * 86_400_000).toISOString().slice(0, 10);
   return `from=${from}&to=${to}`;
 };
+
+/** What an authenticator app does with the secret it is given. */
+export function fromBase32(text: string): Buffer {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bits = [...text].map((c) => alphabet.indexOf(c).toString(2).padStart(5, '0')).join('');
+  return Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+}

@@ -147,6 +147,102 @@ describe('sessions', () => {
   });
 });
 
+describe('a password that is easy to guess', () => {
+  it('is refused wherever one is set, with the reason beside the field', async () => {
+    const admin = await makeStaff(ctx, 'owner');
+    const who = await makeStaff(ctx, 'cashier');
+    const change = (newPassword: string) =>
+      ctx
+        .http()
+        .post('/api/v1/me/password')
+        .set(who.auth)
+        .send({ currentPassword: PASSWORD, newPassword });
+    const refused = await change('password1234');
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({
+      code: 'weak-password',
+      errors: [{ path: 'newPassword' }],
+    });
+    expect((await change(PASSWORD)).body.code).toBe('weak-password');
+
+    const body = { firstName: 'Hana', lastName: 'Bekele', role: 'cashier' };
+    const created = await ctx
+      .http()
+      .post('/api/v1/staff')
+      .set(admin.auth)
+      .send({ ...body, email: `${randomUUID()}@example.test`, password: 'HanaBekele123' });
+    expect(created.body.code).toBe('weak-password');
+    const reset = await ctx
+      .http()
+      .patch(`/api/v1/staff/${who.id}`)
+      .set(admin.auth)
+      .send({ version: 1, password: 'passwordpassword' });
+    expect(reset.body.code).toBe('weak-password');
+  });
+});
+
+describe('a password someone else chose', () => {
+  const FIRST = 'chosen by the owner';
+  const hire = async (admin: Session) => {
+    const email = `${randomUUID()}@example.test`;
+    const r = await ctx
+      .http()
+      .post('/api/v1/staff')
+      .set(admin.auth)
+      .send({ email, password: FIRST, firstName: 'New', lastName: 'Hire', role: 'cashier' });
+    expect(r.status).toBe(201);
+    expect(r.body.awaitingSetup).toBe(true);
+    return { email, id: r.body.id as string };
+  };
+  const login = (email: string, password: string) =>
+    ctx.http().post('/api/v1/auth/login').send({ email, password });
+  const bearer = (r: { body: { accessToken: string } }) => ({
+    Authorization: `Bearer ${r.body.accessToken}`,
+  });
+
+  it('opens nothing but the choice of an own one', async () => {
+    const { email } = await hire(await makeStaff(ctx, 'owner'));
+    const first = await login(email, FIRST);
+    expect(first.status).toBe(200);
+    const closed = await ctx.http().get('/api/v1/products').set(bearer(first));
+    expect(closed.status).toBe(403);
+    expect(closed.body).toMatchObject({ code: 'setup-required', mustDo: 'change-password' });
+    const me = await ctx.http().get('/api/v1/me').set(bearer(first));
+    expect(me.body.mustDo).toBe('change-password');
+
+    const chosen = await ctx
+      .http()
+      .post('/api/v1/me/password')
+      .set(bearer(first))
+      .send({ currentPassword: FIRST, newPassword: 'a brand new passphrase' });
+    expect(chosen.status).toBe(204);
+    const next = await login(email, 'a brand new passphrase');
+    expect((await ctx.http().get('/api/v1/products').set(bearer(next))).status).toBe(200);
+    expect((await ctx.http().get('/api/v1/me').set(bearer(next))).body.mustDo).toBeNull();
+  });
+
+  it('stops working after a week', async () => {
+    const { email, id } = await hire(await makeStaff(ctx, 'owner'));
+    await ctx.pool.query(
+      `update users set temporary_password_until = now() - interval '1 second' where id = $1`,
+      [id],
+    );
+    const late = await login(email, FIRST);
+    expect(late.status).toBe(403);
+    expect(late.body.code).toBe('temporary-password-expired');
+    expect((await login(email, 'a wrong guess!!')).status).toBe(401);
+  });
+
+  it('is also what a reset by the owner gives, but not what you set for yourself', async () => {
+    const admin = await makeStaff(ctx, 'owner');
+    const who = await makeStaff(ctx, 'cashier');
+    const reset = (id: string) =>
+      ctx.http().patch(`/api/v1/staff/${id}`).set(admin.auth).send({ version: 1, password: FIRST });
+    expect((await reset(who.id)).body.awaitingSetup).toBe(true);
+    expect((await reset(admin.id)).body.awaitingSetup).toBe(false);
+  });
+});
+
 describe('staff administration', () => {
   it('lets only the owner create and manage staff', async () => {
     const admin = await makeStaff(ctx, 'owner');
@@ -323,6 +419,77 @@ describe('a session that has ended', () => {
       { action: 'auth.signed-in', actor: who.id, after: { with: 'password' } },
       { action: 'auth.signed-out', actor: who.id, after: null },
     ]);
+  });
+});
+
+describe('the list of sessions', () => {
+  const list = async (who: Session, path = '/api/v1/me/sessions') => {
+    const r = await ctx.http().get(path).set(who.auth);
+    expect(r.status).toBe(200);
+    return r.body.sessions as {
+      id: string;
+      current: boolean;
+      device: string | null;
+      address: string | null;
+      startedAt: string;
+      lastUsedAt: string;
+    }[];
+  };
+  const alive = async (who: Session) =>
+    (await ctx.http().get('/api/v1/me').set(who.auth)).status === 200;
+
+  it('shows each one once, also after it was renewed, with where it is', async () => {
+    const here = await makeStaff(ctx, 'cashier');
+    await ctx
+      .http()
+      .post('/api/v1/auth/login')
+      .set('user-agent', 'Till-Browser/1.0')
+      .send({ email: here.email, password: PASSWORD });
+    await ctx.http().post('/api/v1/auth/refresh').send({ refreshToken: here.refreshToken });
+    const sessions = await list(here);
+    expect(sessions).toHaveLength(2);
+    expect(sessions.filter((s) => s.current)).toHaveLength(1);
+    const mine = sessions.find((s) => s.current)!;
+    expect(Date.parse(mine.startedAt)).toBeLessThan(Date.parse(mine.lastUsedAt));
+    expect(sessions.find((s) => !s.current)).toMatchObject({ device: 'Till-Browser/1.0' });
+    expect(mine.address).toMatch(/127\.0\.0\.1/);
+  });
+
+  it('lets a person end one, or all the others, but nobody else’s', async () => {
+    const a = await makeStaff(ctx, 'cashier');
+    const [b, c, d] = [
+      await signIn(ctx, a.email),
+      await signIn(ctx, a.email),
+      await signIn(ctx, a.email),
+    ];
+    const stranger = await makeStaff(ctx, 'owner');
+    const idOfB = (await list(b)).find((s) => s.current)!.id;
+    const end = (who: Session) => ctx.http().post(`/api/v1/me/sessions/${idOfB}/end`).set(who.auth);
+    expect((await end(stranger)).status).toBe(404);
+    expect(await alive(b)).toBe(true);
+    expect((await end(a)).status).toBe(204);
+    expect(await alive(b)).toBe(false);
+    expect((await end(a)).status).toBe(404);
+
+    const rest = await ctx.http().post('/api/v1/me/sessions/end-others').set(a.auth);
+    expect(rest.body).toEqual({ ended: 2 });
+    expect([await alive(a), await alive(c), await alive(d)]).toEqual([true, false, false]);
+  });
+
+  it('lets the owner see and end a staff member’s, and only the owner', async () => {
+    const admin = await makeStaff(ctx, 'owner');
+    const who = await makeStaff(ctx, 'cashier');
+    const path = `/api/v1/staff/${who.id}/sessions`;
+    expect(await list(admin, path)).toHaveLength(1);
+    expect((await ctx.http().get(path).set(who.auth)).status).toBe(403);
+    expect((await ctx.http().post(`${path}/end`).set(who.auth)).status).toBe(403);
+    expect((await ctx.http().post(`${path}/end`).set(admin.auth)).body).toEqual({ ended: 1 });
+    expect(await alive(who)).toBe(false);
+    expect(await list(admin, path)).toEqual([]);
+
+    await ctx.pool.query('update users set platform_admin = true where id = $1', [who.id]);
+    expect((await ctx.http().get(path).set(admin.auth)).status).toBe(404);
+    expect((await ctx.http().post(`${path}/end`).set(admin.auth)).status).toBe(404);
   });
 });
 

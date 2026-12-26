@@ -1,8 +1,11 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   conflict,
   FailureLimiter,
+  getClientAddress,
+  getClientDevice,
+  getRequestId,
   LockedOutError,
   notFound,
   ProblemException,
@@ -11,23 +14,45 @@ import {
   unprocessable,
 } from '@retail/kit';
 import argon2 from 'argon2';
-import { and, asc, count, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
+import type { z } from 'zod';
+import { and, asc, count, desc, eq, gt, ilike, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { recordAudit } from '../common/audit.js';
-import { AUTH_CONFIG, type AuthConfig, type Principal, TokenService } from '../common/auth.js';
+import {
+  AUTH_CONFIG,
+  type AuthConfig,
+  CHALLENGE_SECONDS,
+  type Principal,
+  TokenService,
+} from '../common/auth.js';
 import { escapeLike, forbidden, pgCode, unauthorized, versionConflict } from '../common/errors.js';
 import { DB, type Database, type Tx } from '../db/db.module.js';
-import { refreshTokens, users, type UserRow } from '../db/schema.js';
+import {
+  outboxEvents,
+  refreshTokens,
+  users,
+  type SignInMethod,
+  type UserRow,
+} from '../db/schema.js';
 import { namesFrom, roleFromIdp, type SsoAccess } from './sso-access.js';
 import type {
+  Challenge,
   ChangePassword,
+  ConfirmSecondFactor,
   CreateStaff,
+  EndSecondFactor,
   ListStaffQuery,
   Login,
+  MeDto,
+  SecondFactorSignIn,
+  sessionListSchema,
+  StartSecondFactor,
   TokenPair,
   UpdateStaff,
   UserDto,
 } from './auth.contract.js';
 import { now } from '../common/time.js';
+import { SecondFactorService } from './second-factor.service.js';
+import { weakness } from './weak-password.js';
 
 export const toUserDto = (row: UserRow): UserDto => ({
   id: row.id,
@@ -36,6 +61,8 @@ export const toUserDto = (row: UserRow): UserDto => ({
   lastName: row.lastName,
   role: row.role,
   active: row.active,
+  awaitingSetup: row.temporaryPasswordUntil !== null,
+  secondFactor: row.secondFactorSince !== null,
   version: row.version,
   createdAt: row.createdAt.toISOString(),
 });
@@ -74,17 +101,41 @@ function assertNotLocked(email: string): void {
   }
 }
 
+/** A password someone else chose is good for a week, and only to choose an own one. */
+const TEMPORARY_MS = 7 * 24 * 60 * 60 * 1000;
+const temporaryUntil = () => new Date(now().getTime() + TEMPORARY_MS);
+
+/** Refuse a password that would be guessed early, and say which field it was in. */
+export function assertStrong(password: string, about: string[], field: string): void {
+  const problem = weakness(password, about);
+  if (problem) throw weakPassword(problem, field);
+}
+const weakPassword = (message: string, field: string) =>
+  new ProblemException(422, 'weak-password', 'Choose another password', message, {
+    errors: [{ path: field, message, code: 'weak-password' }],
+  });
+
+const wrongCode = (status: 401 | 422) => {
+  const message = 'That code is not right, or it was used already. Wait for the next one.';
+  return new ProblemException(status, 'wrong-code', 'Wrong code', message, {
+    errors: [{ path: 'code', message, code: 'wrong-code' }],
+  });
+};
+
 export const hashPassword = (password: string) => argon2.hash(password, ARGON2);
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger('Auth');
+
   constructor(
     @Inject(DB) private readonly db: Database,
     @Inject(TokenService) private readonly tokens: TokenService,
     @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
+    @Inject(SecondFactorService) private readonly secondFactor: SecondFactorService,
   ) {}
 
-  async login(input: Login): Promise<TokenPair> {
+  async login(input: Login): Promise<TokenPair | Challenge> {
     assertNotLocked(input.email);
     const [user] = await this.db
       .select()
@@ -95,18 +146,168 @@ export class AuthService {
       .verify(user?.passwordHash ?? DUMMY_HASH, input.password)
       .catch(() => false);
     if (!user || !ok || !user.active) {
-      loginFailures.recordFailure(input.email);
-      if (user) {
-        // An unknown address is not written down: people type their password there by mistake.
-        await this.recordSignIn('auth.sign-in-failed', user.id, 'anonymous', {
-          reason: ok ? 'account switched off' : 'wrong password',
-        });
-      }
+      await this.recordFailedSignIn(
+        input.email,
+        user,
+        ok ? 'account switched off' : 'wrong password',
+      );
       throw unauthorized('Email or password is incorrect');
+    }
+    if (user.temporaryPasswordUntil && user.temporaryPasswordUntil < now()) {
+      throw new ProblemException(
+        403,
+        'temporary-password-expired',
+        'This first password has expired',
+        'It was not used in time. Ask the owner to give you a new one.',
+      );
+    }
+    if (user.secondFactorSince) {
+      // The count of failures goes on: starting it again here would allow guessing codes without end.
+      return {
+        secondFactor: 'required',
+        challenge: await this.tokens.signChallenge(user.id, user.version),
+        expiresIn: CHALLENGE_SECONDS,
+      };
     }
     loginFailures.reset(input.email);
     await this.recordSignIn('auth.signed-in', user.id, user.id, { with: 'password' });
-    return this.issue(user, randomUUID());
+    return this.issue(user, randomUUID(), 'password');
+  }
+
+  /** The second half of a sign-in: the code that goes with a password given a moment ago. */
+  async loginWithCode(input: SecondFactorSignIn): Promise<TokenPair> {
+    const claim = await this.tokens.verifyChallenge(input.challenge);
+    const user = claim ? await this.activeUser(claim.userId) : undefined;
+    if (!claim || !user?.secondFactorSince || user.version !== claim.version) {
+      throw new ProblemException(
+        401,
+        'challenge-expired',
+        'Sign in again',
+        'Too much time has passed since the password, or the account was changed.',
+      );
+    }
+    assertNotLocked(user.email);
+    const kind = await this.db.transaction((tx) =>
+      this.secondFactor.check(tx, user.id, input.code),
+    );
+    if (!kind) {
+      await this.recordFailedSignIn(user.email, user, 'wrong one-time code');
+      throw wrongCode(401);
+    }
+    loginFailures.reset(user.email);
+    await this.recordSignIn('auth.signed-in', user.id, user.id, { with: `password and ${kind}` });
+    return this.issue(user, randomUUID(), 'password and code');
+  }
+
+  async secondFactorStatus(principal: Principal) {
+    const user = await this.activeUser(principal.userId);
+    if (!user) throw unauthorized();
+    return {
+      on: user.secondFactorSince !== null,
+      since: user.secondFactorSince?.toISOString() ?? null,
+      recoveryCodesLeft: await this.secondFactor.recoveryCodesLeft(user.id),
+    };
+  }
+
+  async startSecondFactor(principal: Principal, input: StartSecondFactor) {
+    const user = await this.withPassword(principal, input.password, 'password');
+    loginFailures.reset(user.email);
+    return this.secondFactor.start(user);
+  }
+
+  /** From here on a code is asked for. The other sessions were opened without one, so they end. */
+  async confirmSecondFactor(principal: Principal, input: ConfirmSecondFactor) {
+    const user = await this.activeUser(principal.userId);
+    if (!user) throw unauthorized();
+    assertNotLocked(user.email);
+    const recoveryCodes = await this.db.transaction(async (tx) => {
+      const codes = await this.secondFactor.confirm(tx, user, input.code);
+      if (!codes) return null;
+      await this.revokeAll(tx, user.id, principal.sessionId);
+      await recordAudit(tx, {
+        actor: user.id,
+        action: 'auth.second-factor-on',
+        entityType: 'user',
+        entityId: user.id,
+      });
+      return codes;
+    });
+    if (!recoveryCodes) {
+      await this.recordFailedSignIn(user.email, user, 'wrong one-time code');
+      throw wrongCode(422);
+    }
+    loginFailures.reset(user.email);
+    return { recoveryCodes };
+  }
+
+  /** It takes both, so neither a borrowed screen nor a stolen password is enough to take the codes away. */
+  async endSecondFactor(principal: Principal, input: EndSecondFactor): Promise<void> {
+    const user = await this.withPassword(principal, input.password, 'password');
+    if (!user.secondFactorSince) throw conflict('second-factor-off', 'One-time codes are not on');
+    const ended = await this.db.transaction(async (tx) => {
+      if (!(await this.secondFactor.check(tx, user.id, input.code))) return false;
+      await this.removeSecondFactor(tx, principal, user.id);
+      return true;
+    });
+    if (!ended) {
+      await this.recordFailedSignIn(user.email, user, 'wrong one-time code');
+      throw wrongCode(422);
+    }
+    loginFailures.reset(user.email);
+  }
+
+  /** The owner's help for someone who lost the phone and the recovery codes. Their own go the ordinary way. */
+  async endSecondFactorOf(actor: Principal, userId: string): Promise<UserDto> {
+    if (actor.userId === userId) {
+      throw unprocessable('own-second-factor', 'Turn your own one-time codes off on Your account');
+    }
+    const person = await this.visible(actor, userId);
+    if (!person.secondFactorSince) throw conflict('second-factor-off', 'One-time codes are not on');
+    await this.db.transaction(async (tx) => {
+      await this.removeSecondFactor(tx, actor, userId);
+      await this.revokeAll(tx, userId);
+    });
+    return toUserDto(await this.visible(actor, userId));
+  }
+
+  private async removeSecondFactor(tx: Tx, actor: Principal, userId: string): Promise<void> {
+    await this.secondFactor.remove(tx, userId);
+    await recordAudit(tx, {
+      actor: actor.userId,
+      action: 'auth.second-factor-off',
+      entityType: 'user',
+      entityId: userId,
+    });
+  }
+
+  private async activeUser(id: string): Promise<UserRow | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(users)
+      .where(and(eq(users.id, id), eq(users.active, true), isNull(users.deletedAt)));
+    return row;
+  }
+
+  /**
+   * The person of this session, who has just typed the password again. A wrong one counts with the failed
+   * sign-ins, so a borrowed screen is no way round the lock. The caller ends the count when all is well.
+   */
+  private async withPassword(
+    principal: Principal,
+    password: string,
+    field: string,
+  ): Promise<UserRow> {
+    const user = await this.activeUser(principal.userId);
+    if (!user) throw unauthorized();
+    assertNotLocked(user.email);
+    if (!(await argon2.verify(user.passwordHash, password).catch(() => false))) {
+      await this.recordFailedSignIn(user.email, user, 'wrong current password');
+      const message = 'The current password is not correct';
+      throw new ProblemException(422, 'wrong-password', 'Wrong password', message, {
+        errors: [{ path: field, message, code: 'wrong-password' }],
+      });
+    }
+    return user;
   }
 
   /**
@@ -199,7 +400,7 @@ export class AuthService {
       });
     }
     await this.recordSignIn('auth.signed-in', user.id, user.id, { with: 'single sign-on' });
-    return this.issue(user, randomUUID());
+    return this.issue(user, randomUUID(), 'single sign-on');
   }
 
   /**
@@ -254,7 +455,7 @@ export class AuthService {
         .update(refreshTokens)
         .set({ revokedAt: now() })
         .where(eq(refreshTokens.id, token.id));
-      return this.issue(user, token.familyId, tx);
+      return this.issue(user, token.familyId, token.method, tx);
     });
     if (outcome === 'reuse') throw unauthorized('Refresh token was already used; sign in again');
     return outcome;
@@ -274,6 +475,32 @@ export class AuthService {
     if (ended[0]) await this.recordSignIn('auth.signed-out', ended[0].userId, ended[0].userId);
   }
 
+  /** Count a wrong password and put it on record. The one that locks the account is also reported to the owner. */
+  private async recordFailedSignIn(
+    email: string,
+    user: UserRow | undefined,
+    reason: string,
+  ): Promise<void> {
+    const locked = loginFailures.recordFailure(email);
+    if (!user) {
+      // The address typed is not written down: people type their password there by mistake.
+      this.logger.warn(
+        `Sign-in failed for an address without an account${locked ? ', now locked' : ''}, from ${getClientAddress()} (request ${getRequestId()})`,
+      );
+      return;
+    }
+    await this.db.transaction(async (tx) => {
+      const entry = { actor: 'anonymous', entityType: 'user', entityId: user.id };
+      await recordAudit(tx, { ...entry, action: 'auth.sign-in-failed', after: { reason } });
+      if (!locked) return;
+      await recordAudit(tx, { ...entry, action: 'auth.locked-out' });
+      await tx.insert(outboxEvents).values({
+        topic: 'auth.locked-out',
+        payload: { userId: user.id, address: getClientAddress() ?? null },
+      });
+    });
+  }
+
   private async recordSignIn(
     action: string,
     userId: string,
@@ -285,35 +512,33 @@ export class AuthService {
     );
   }
 
-  async me(principal: Principal): Promise<UserDto> {
+  async me(principal: Principal): Promise<MeDto> {
     const [row] = await this.db
       .select()
       .from(users)
       .where(and(eq(users.id, principal.userId), isNull(users.deletedAt)));
     if (!row || !row.active) throw unauthorized('The account no longer exists');
-    return toUserDto(row);
+    return { ...toUserDto(row), mustDo: principal.mustDo ?? null };
   }
 
   /** Change your own password; every session (refresh token) is revoked so a stolen one dies. */
   async changePassword(principal: Principal, input: ChangePassword): Promise<void> {
-    const [row] = await this.db
-      .select()
-      .from(users)
-      .where(and(eq(users.id, principal.userId), isNull(users.deletedAt)));
-    if (!row) throw unauthorized();
-    // Counted with the failed sign-ins, so a borrowed screen is no way round the lock.
-    assertNotLocked(row.email);
-    const ok = await argon2.verify(row.passwordHash, input.currentPassword).catch(() => false);
-    if (!ok) {
-      loginFailures.recordFailure(row.email);
-      throw unprocessable('wrong-password', 'The current password is not correct');
-    }
+    const row = await this.withPassword(principal, input.currentPassword, 'currentPassword');
     loginFailures.reset(row.email);
+    if (input.newPassword === input.currentPassword) {
+      throw weakPassword('This is the password you have now', 'newPassword');
+    }
+    assertStrong(input.newPassword, [row.email, row.firstName, row.lastName], 'newPassword');
     const passwordHash = await hashPassword(input.newPassword);
     await this.db.transaction(async (tx) => {
       await tx
         .update(users)
-        .set({ passwordHash, version: sql`${users.version} + 1`, updatedAt: now() })
+        .set({
+          passwordHash,
+          temporaryPasswordUntil: null,
+          version: sql`${users.version} + 1`,
+          updatedAt: now(),
+        })
         .where(eq(users.id, row.id));
       await this.revokeAll(tx, row.id);
       await recordAudit(tx, {
@@ -325,7 +550,13 @@ export class AuthService {
     });
   }
 
-  async createStaff(actor: Principal, input: CreateStaff): Promise<UserDto> {
+  /** `temporary: false` is for the demo data only, whose accounts are shared by everyone who looks at it. */
+  async createStaff(
+    actor: Principal,
+    input: CreateStaff,
+    { temporary = true }: { temporary?: boolean } = {},
+  ): Promise<UserDto> {
+    assertStrong(input.password, [input.email, input.firstName, input.lastName], 'password');
     const passwordHash = await hashPassword(input.password);
     try {
       return await this.db.transaction(async (tx) => {
@@ -334,6 +565,7 @@ export class AuthService {
           .values({
             email: input.email,
             passwordHash,
+            temporaryPasswordUntil: temporary ? temporaryUntil() : null,
             firstName: input.firstName,
             lastName: input.lastName,
             role: input.role,
@@ -410,6 +642,13 @@ export class AuthService {
       if (current.version !== input.version) {
         throw versionConflict('staff member', current.version, input.version);
       }
+      if (input.password) {
+        assertStrong(
+          input.password,
+          [current.email, input.firstName ?? current.firstName, input.lastName ?? current.lastName],
+          'password',
+        );
+      }
       const [row] = await tx
         .update(users)
         .set({
@@ -417,7 +656,13 @@ export class AuthService {
           ...(input.lastName !== undefined ? { lastName: input.lastName } : {}),
           ...(input.role !== undefined ? { role: input.role } : {}),
           ...(input.active !== undefined ? { active: input.active } : {}),
-          ...(passwordHash ? { passwordHash } : {}),
+          ...(passwordHash
+            ? {
+                passwordHash,
+                // Your own password is yours already; anyone else has to replace the one you typed.
+                temporaryPasswordUntil: actor.userId === id ? null : temporaryUntil(),
+              }
+            : {}),
           version: sql`${users.version} + 1`,
           updatedAt: now(),
         })
@@ -438,16 +683,112 @@ export class AuthService {
     });
   }
 
-  private async revokeAll(tx: Tx, userId: string): Promise<void> {
+  /** The sessions a person has open now, the one used last first. */
+  async listSessions(
+    viewer: Principal,
+    userId: string,
+  ): Promise<z.output<typeof sessionListSchema>> {
+    const person = await this.visible(viewer, userId);
+    const rows = await this.db
+      .select({
+        id: refreshTokens.familyId,
+        startedAt: sql<string>`(select min(f.created_at) from refresh_tokens f where f.family_id = ${refreshTokens.familyId})`,
+        lastUsedAt: refreshTokens.createdAt,
+        method: refreshTokens.method,
+        address: refreshTokens.address,
+        device: refreshTokens.device,
+      })
+      .from(refreshTokens)
+      .where(
+        and(
+          eq(refreshTokens.userId, userId),
+          isNull(refreshTokens.revokedAt),
+          gt(refreshTokens.expiresAt, now()),
+        ),
+      )
+      .orderBy(desc(refreshTokens.createdAt), desc(refreshTokens.id));
+    return {
+      name: `${person.firstName} ${person.lastName}`,
+      secondFactor: person.secondFactorSince !== null,
+      sessions: rows.map((r) => ({
+        ...r,
+        startedAt: new Date(r.startedAt).toISOString(),
+        lastUsedAt: r.lastUsedAt.toISOString(),
+        current: r.id === viewer.sessionId,
+      })),
+    };
+  }
+
+  /** End one of your own sessions. Somebody else's answers like one that does not exist. */
+  async endSession(actor: Principal, sessionId: string): Promise<void> {
+    const ended = await this.endSessions(
+      actor,
+      actor.userId,
+      eq(refreshTokens.familyId, sessionId),
+    );
+    if (ended === 0) throw notFound(`Session ${sessionId} does not exist`);
+  }
+
+  async endOtherSessions(actor: Principal): Promise<{ ended: number }> {
+    const others = actor.sessionId ? ne(refreshTokens.familyId, actor.sessionId) : undefined;
+    return { ended: await this.endSessions(actor, actor.userId, others) };
+  }
+
+  /** The owner signs somebody out everywhere, for example after a phone was lost. */
+  async endAllSessions(actor: Principal, userId: string): Promise<{ ended: number }> {
+    await this.visible(actor, userId);
+    return { ended: await this.endSessions(actor, userId) };
+  }
+
+  private async endSessions(actor: Principal, userId: string, which?: SQL): Promise<number> {
+    return this.db.transaction(async (tx) => {
+      const ended = await tx
+        .update(refreshTokens)
+        .set({ revokedAt: now() })
+        .where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt), which))
+        .returning({ id: refreshTokens.familyId });
+      if (ended.length > 0) {
+        await recordAudit(tx, {
+          actor: actor.userId,
+          action: 'auth.sessions-ended',
+          entityType: 'user',
+          entityId: userId,
+          after: { sessions: ended.map((e) => e.id) },
+        });
+      }
+      return ended.length;
+    });
+  }
+
+  /** The platform administrator answers like an id that was never there to everyone but themselves. */
+  private async visible(viewer: Principal, userId: string): Promise<UserRow> {
+    const [row] = await this.db
+      .select()
+      .from(users)
+      .where(and(eq(users.id, userId), isNull(users.deletedAt)));
+    if (!row || (row.platformAdmin && userId !== viewer.userId)) {
+      throw notFound(`Staff member ${userId} does not exist`);
+    }
+    return row;
+  }
+
+  private async revokeAll(tx: Tx, userId: string, exceptSession?: string): Promise<void> {
     await tx
       .update(refreshTokens)
       .set({ revokedAt: now() })
-      .where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)));
+      .where(
+        and(
+          eq(refreshTokens.userId, userId),
+          isNull(refreshTokens.revokedAt),
+          exceptSession ? ne(refreshTokens.familyId, exceptSession) : undefined,
+        ),
+      );
   }
 
   private async issue(
     user: UserRow,
     familyId: string,
+    method: SignInMethod,
     executor: Pick<Database, 'insert'> = this.db,
   ): Promise<TokenPair> {
     const refreshToken = newRefreshToken();
@@ -455,6 +796,9 @@ export class AuthService {
       userId: user.id,
       familyId,
       tokenHash: sha256(refreshToken),
+      method,
+      address: getClientAddress() ?? null,
+      device: getClientDevice() ?? null,
       expiresAt: new Date(Date.now() + this.config.refreshTtlSeconds * 1000),
     });
     const accessToken = await this.tokens.signAccessToken({

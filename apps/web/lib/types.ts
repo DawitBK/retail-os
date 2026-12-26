@@ -9,6 +9,10 @@ export interface Page<T> {
 }
 
 export interface User {
+  /** Someone else chose the password and the person has not replaced it yet. */
+  awaitingSetup: boolean;
+  /** A one-time code is asked for after the password. */
+  secondFactor: boolean;
   id: string;
   email: string;
   firstName: string;
@@ -169,9 +173,30 @@ export interface Alert {
   valueMinor: number | null;
 }
 
+/** The signed-in person, with what they have to do before the rest of the application opens. */
+export interface Me extends User {
+  mustDo: 'change-password' | 'set-up-codes' | null;
+}
+
+export interface SecondFactor {
+  on: boolean;
+  since: string | null;
+  recoveryCodesLeft: number;
+}
+
+export interface Session {
+  id: string;
+  startedAt: string;
+  lastUsedAt: string;
+  method: 'password' | 'password and code' | 'single sign-on';
+  address: string | null;
+  device: string | null;
+  current: boolean;
+}
+
 export interface Notification {
   id: string;
-  kind: 'LOW_STOCK' | 'OUT_OF_STOCK' | 'YEAR_CLOSED';
+  kind: 'LOW_STOCK' | 'OUT_OF_STOCK' | 'YEAR_CLOSED' | 'ACCOUNT_LOCKED';
   title: string;
   body: string;
   link: string;

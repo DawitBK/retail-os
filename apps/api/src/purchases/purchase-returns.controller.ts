@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Inject, Param, Post, Query } from '@nestjs/common';
 import { ZodValidationPipe } from '@retail/kit';
+import { Once, type OnceKey } from '../common/idempotency.js';
 import { CurrentUser, Roles, type Principal } from '../common/auth.js';
 import {
   createPurchaseReturnSchema,
@@ -24,8 +25,9 @@ export class PurchaseReturnsController {
     @CurrentUser() actor: Principal,
     @Param(new ZodValidationPipe(idParamsSchema)) p: { id: string },
     @Body(new ZodValidationPipe(createPurchaseReturnSchema)) body: CreatePurchaseReturn,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.returns.create(actor, p.id, body);
+    return this.returns.create(actor, p.id, body, once);
   }
 
   @Roles(...PAYERS)

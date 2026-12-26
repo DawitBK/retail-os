@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Field } from '@/components/form';
 import { Receipt } from '@/components/receipt';
 import { Notice } from '@/components/ui';
-import { call, newIdempotencyKey } from '@/lib/client-api';
+import { call } from '@/lib/client-api';
 import { formatMoney, label, parseMoney, toInput } from '@/lib/format';
 import type { Customer, Page, PaymentMethod, Product, Sale } from '@/lib/types';
 
@@ -32,13 +32,7 @@ export function Till({ canDiscount }: { canDiscount: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ sale: Sale; customerName: string | null } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const key = useRef<string | null>(null);
   const seq = useRef(0);
-
-  // A new cart or payment is a new request; only an unchanged retry may reuse the key.
-  const touch = useCallback(() => {
-    key.current = null;
-  }, []);
 
   const search = useCallback(async (q: string): Promise<Product[]> => {
     const params = new URLSearchParams({ status: 'ACTIVE', limit: '24', sort: 'name' });
@@ -69,7 +63,6 @@ export function Till({ canDiscount }: { canDiscount: boolean }) {
   }, [method, customers]);
 
   function add(product: Product) {
-    touch();
     setDone(null);
     setError(null);
     setCart((c) => {
@@ -103,11 +96,9 @@ export function Till({ canDiscount }: { canDiscount: boolean }) {
   }
 
   function update(id: string, patch: Partial<Line>) {
-    touch();
     setCart((c) => c.map((l) => (l.product.id === id ? { ...l, ...patch } : l)));
   }
   function remove(id: string) {
-    touch();
     setCart((c) => c.filter((l) => l.product.id !== id));
   }
 
@@ -143,20 +134,14 @@ export function Till({ canDiscount }: { canDiscount: boolean }) {
         ...(disc !== null ? { discountMinor: disc } : {}),
       };
     });
-    key.current ??= newIdempotencyKey();
     setBusy(true);
-    const r = await call<Sale>(
-      'POST',
-      '/sales',
-      {
-        paymentMethod: method,
-        amountPaidMinor: tenderedMinor,
-        ...(customerId ? { customerId } : {}),
-        ...(notes.trim() ? { notes: notes.trim() } : {}),
-        items,
-      },
-      { 'idempotency-key': key.current },
-    );
+    const r = await call<Sale>('POST', '/sales', {
+      paymentMethod: method,
+      amountPaidMinor: tenderedMinor,
+      ...(customerId ? { customerId } : {}),
+      ...(notes.trim() ? { notes: notes.trim() } : {}),
+      items,
+    });
     setBusy(false);
     if (!r.ok || !r.data) return setError(r.message ?? 'The sale could not be completed.');
 
@@ -167,7 +152,6 @@ export function Till({ canDiscount }: { canDiscount: boolean }) {
     setNotes('');
     setCustomerId('');
     setMethod('CASH');
-    key.current = null;
     setResults(await search(query));
   }
 
@@ -354,7 +338,6 @@ export function Till({ canDiscount }: { canDiscount: boolean }) {
                   aria-pressed={method === m}
                   className={`btn ${method === m ? 'btn-primary' : ''}`}
                   onClick={() => {
-                    touch();
                     setMethod(m);
                   }}
                 >
@@ -371,7 +354,6 @@ export function Till({ canDiscount }: { canDiscount: boolean }) {
                   className="input"
                   value={customerId}
                   onChange={(e) => {
-                    touch();
                     setCustomerId(e.target.value);
                   }}
                 >
@@ -390,7 +372,6 @@ export function Till({ canDiscount }: { canDiscount: boolean }) {
                   value={tendered}
                   placeholder="0.00"
                   onChange={(e) => {
-                    touch();
                     setTendered(e.target.value);
                   }}
                 />
@@ -407,7 +388,6 @@ export function Till({ canDiscount }: { canDiscount: boolean }) {
                 value={tendered}
                 placeholder={toInput(total)}
                 onChange={(e) => {
-                  touch();
                   setTendered(e.target.value);
                 }}
               />

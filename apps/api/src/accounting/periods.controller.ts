@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Inject, Post } from '@nestjs/common';
 import { ZodValidationPipe } from '@retail/kit';
+import { Once, type OnceKey } from '../common/idempotency.js';
 import { CurrentUser, Roles, type Principal } from '../common/auth.js';
 import { closeYearSchema, type CloseYear } from './periods.contract.js';
 import { PeriodsService } from './periods.service.js';
@@ -20,7 +21,8 @@ export class PeriodsController {
   close(
     @CurrentUser() actor: Principal,
     @Body(new ZodValidationPipe(closeYearSchema)) body: CloseYear,
+    @Once() once: OnceKey | undefined,
   ) {
-    return this.periods.closeYear(actor, body);
+    return this.periods.closeYear(actor, body, once);
   }
 }

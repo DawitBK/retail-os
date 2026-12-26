@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { conflict, notFound, toPage } from '@retail/kit';
 import type { Pagination } from '@retail/kit';
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
+import { runOnce, type OnceKey } from '../common/idempotency.js';
 import { recordAudit } from '../common/audit.js';
 import type { Principal } from '../common/auth.js';
 import { businessDate, now } from '../common/time.js';
@@ -405,8 +406,8 @@ export class AccountingService {
 
   // ---------- expenses ----------
 
-  async createExpense(actor: Principal, input: CreateExpense): Promise<ExpenseDto> {
-    return this.db.transaction(async (tx) => {
+  async createExpense(actor: Principal, input: CreateExpense, once?: OnceKey): Promise<ExpenseDto> {
+    return runOnce(this.db, once, async (tx) => {
       const date = input.expenseDate ?? businessDate();
       const seq = await tx.execute<{ n: string }>(sql`select nextval('expense_number_seq') as n`);
       const number = `EXP-${String(seq.rows[0]!.n).padStart(6, '0')}`;
@@ -478,8 +479,13 @@ export class AccountingService {
   }
 
   /** An expense is never deleted: voiding it posts the reverse entry and keeps both on record. */
-  async voidExpense(actor: Principal, id: string, input: VoidExpense): Promise<ExpenseDto> {
-    return this.db.transaction(async (tx) => {
+  async voidExpense(
+    actor: Principal,
+    id: string,
+    input: VoidExpense,
+    once?: OnceKey,
+  ): Promise<ExpenseDto> {
+    return runOnce(this.db, once, async (tx) => {
       const [expense] = await tx.select().from(expenses).where(eq(expenses.id, id)).for('update');
       if (!expense) throw notFound(`Expense ${id} does not exist`);
       if (expense.voidedAt) throw conflict('expense-already-voided', 'Expense is already voided');
@@ -514,8 +520,8 @@ export class AccountingService {
    * Start the books: cash, bank and the stock on the shelf, balanced against the owner's capital.
    * It can only be done once, because a second "opening" would silently double the capital.
    */
-  async openBooks(actor: Principal, input: OpeningBalance) {
-    return this.db.transaction(async (tx) => {
+  async openBooks(actor: Principal, input: OpeningBalance, once?: OnceKey) {
+    return runOnce(this.db, once, async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('retail:opening-balances'))`);
       const [existing] = await tx
         .select({ id: journalEntries.id })
