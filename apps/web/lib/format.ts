@@ -10,6 +10,12 @@ export function formatMoney(minor: number | null | undefined): string {
   return money.format(minor / 100);
 }
 
+/** What a movement did to the stock: "-3" for a sale of three, "+5" for five that came in. The quantity itself has no sign. */
+export function stockChange(mv: { stockBefore: number; stockAfter: number }): string {
+  const change = mv.stockAfter - mv.stockBefore;
+  return change > 0 ? `+${change}` : String(change);
+}
+
 /** "12.50" -> 1250. Returns null for anything that is not a plain non-negative amount. */
 export function parseMoney(input: string): number | null {
   const t = input.trim().replace(/,/g, '');

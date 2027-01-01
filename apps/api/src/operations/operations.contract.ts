@@ -175,7 +175,13 @@ export const alertSchema = z.object({
   productId: z.uuid().nullable(),
   title: z.string(),
   message: z.string(),
-  valueMinor: z.number().int().nullable().describe('Capital tied up, where that is the point'),
+  valueMinor: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      "Capital tied up, or for NEGATIVE_MARGIN what selling all of it at today's price would lose",
+    ),
 });
 export const alertsSchema = z.object({
   alerts: z.array(alertSchema),

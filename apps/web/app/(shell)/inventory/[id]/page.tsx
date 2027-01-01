@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { BarChart, CostPriceBar } from '@/components/charts';
 import { NoAccess, Notice, PageHeader, Pager, Stat, Table, num } from '@/components/ui';
 import { formatDays, formatRate, formatRatio } from '@/lib/analytics';
-import { formatDate, formatDateTime, formatMoney, label, pct } from '@/lib/format';
+import { formatDate, formatDateTime, formatMoney, label, pct, stockChange } from '@/lib/format';
 import { WATCHERS, can } from '@/lib/roles';
 import { api, apiOrNull, apiSafe } from '@/lib/server-api';
 import type { Page, Product, ProductAnalytics, StockMovement, User } from '@/lib/types';
@@ -126,8 +126,10 @@ export default async function ProductAnalyticsPage({
                 <tr key={mv.id}>
                   <td className="td">{formatDateTime(mv.createdAt)}</td>
                   <td className="td">{label(mv.movementType)}</td>
-                  <td className={`td text-right tabular-nums ${mv.quantity < 0 ? 'text-bad' : ''}`}>
-                    {mv.quantity > 0 ? `+${mv.quantity}` : mv.quantity}
+                  <td
+                    className={`td text-right tabular-nums ${mv.stockAfter < mv.stockBefore ? 'text-bad' : ''}`}
+                  >
+                    {stockChange(mv)}
                   </td>
                   <td className="td text-right tabular-nums">{formatMoney(mv.valueDeltaMinor)}</td>
                   <td className="td text-right tabular-nums">{mv.stockAfter}</td>

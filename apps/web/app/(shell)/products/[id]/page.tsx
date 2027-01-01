@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { Badge, PageHeader, Pager, Stat, Table, num } from '@/components/ui';
-import { formatDateTime, formatMoney, label } from '@/lib/format';
+import { formatDateTime, formatMoney, label, stockChange } from '@/lib/format';
 import { MANAGERS, WATCHERS, can } from '@/lib/roles';
 import { api, apiOrNull } from '@/lib/server-api';
 import type { Brand, Category, Page, Product, StockMovement, Me } from '@/lib/types';
@@ -76,8 +76,10 @@ export default async function ProductPage({
               <tr key={mv.id}>
                 <td className="td">{formatDateTime(mv.createdAt)}</td>
                 <td className="td">{label(mv.movementType)}</td>
-                <td className={`td text-right tabular-nums ${mv.quantity < 0 ? 'text-bad' : ''}`}>
-                  {mv.quantity > 0 ? `+${mv.quantity}` : mv.quantity}
+                <td
+                  className={`td text-right tabular-nums ${mv.stockAfter < mv.stockBefore ? 'text-bad' : ''}`}
+                >
+                  {stockChange(mv)}
                 </td>
                 <td className="td text-right tabular-nums">{formatMoney(mv.valueDeltaMinor)}</td>
                 <td className="td text-right tabular-nums">{mv.stockAfter}</td>

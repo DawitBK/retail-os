@@ -88,7 +88,7 @@ export class InsightsService {
           severity: 'CRITICAL',
           productId: p.id,
           title: `${p.name} sells for less than it costs`,
-          message: `Price ${p.sellingPriceMinor}, average cost ${Math.round(p.stockValueMinor / p.currentStock)}`,
+          message: `Price ${birr(p.sellingPriceMinor)}, average cost ${birr(Math.round(p.stockValueMinor / p.currentStock))}`,
           valueMinor: p.stockValueMinor - p.sellingPriceMinor * p.currentStock,
         });
       }
