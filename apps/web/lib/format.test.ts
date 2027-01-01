@@ -5,9 +5,18 @@ import {
   formatMoneyCompact,
   label,
   parseMoney,
+  stockChange,
   toInput,
   today,
 } from './format';
+
+describe('a stock movement', () => {
+  it('has the sign of what it did to the stock', () => {
+    expect(stockChange({ stockBefore: 10, stockAfter: 7 })).toBe('-3');
+    expect(stockChange({ stockBefore: 7, stockAfter: 12 })).toBe('+5');
+    expect(stockChange({ stockBefore: 7, stockAfter: 7 })).toBe('0');
+  });
+});
 
 describe('money input', () => {
   it('parses plain amounts into minor units', () => {

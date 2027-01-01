@@ -520,6 +520,10 @@ describe('alerts and the dashboard', () => {
     expect(has('OUT_OF_STOCK', out.id)).toBe(true);
     expect(has('LOW_STOCK', low.id)).toBe(true);
     expect(has('NEGATIVE_MARGIN', loss.id)).toBe(true);
+    // Money in a sentence reads as money, not as the santim it is stored in.
+    expect(alerts.alerts.find((a: { productId: string }) => a.productId === loss.id).message).toBe(
+      'Price 50.00 birr, average cost 90.00 birr',
+    );
     expect(alerts.counts.critical).toBeGreaterThan(0);
     expect(alerts.alerts[0].severity).toBe('CRITICAL');
 

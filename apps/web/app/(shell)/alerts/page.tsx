@@ -40,7 +40,10 @@ export default async function AlertsPage() {
               </div>
               <div className="text-right text-sm">
                 {a.valueMinor !== null ? (
-                  <div className="tabular-nums text-muted">{formatMoney(a.valueMinor)} tied up</div>
+                  <div className="tabular-nums text-muted">
+                    {formatMoney(a.valueMinor)}
+                    {a.type === 'NEGATIVE_MARGIN' ? ' below cost' : ' tied up'}
+                  </div>
                 ) : null}
                 <Link className="text-brand hover:underline" href={linkOf(a)}>
                   {a.productId ? 'Open product' : 'Review'}
